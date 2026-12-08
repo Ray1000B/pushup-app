@@ -56,7 +56,20 @@ button.ghost{background:transparent;border:1px solid #ffffff30;font-size:15px;mi
 #rest[hidden]{display:none}
 .rl{color:var(--mute);font-size:20px}
 #restT{font-size:clamp(110px,34vw,200px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
-#restNext{font-size:20px}
+#restNext{display:flex;gap:12px;justify-content:center}
+.nx{flex:1;max-width:220px;background:#ffffff12;border-radius:20px;padding:12px 8px;display:flex;flex-direction:column;align-items:center}
+.nx span{font-size:16px;color:var(--mute)}
+.nx b{font-size:clamp(56px,17vw,96px);line-height:1;font-variant-numeric:tabular-nums}
+.nx.sub b{font-size:clamp(40px,12vw,68px);color:#ffffffb0}
+#restT{transition:color .2s,transform .2s}
+#restT.hot{color:var(--acc);transform:scale(1.35)}
+#setBar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px;pointer-events:auto}
+#setBar[hidden],.nx[hidden]{display:none}
+#setNo{display:flex;align-items:baseline;gap:4px;text-shadow:0 2px 12px #000}
+#setNo b{font-size:clamp(52px,15vw,84px);line-height:1;color:var(--acc);font-variant-numeric:tabular-nums}
+#setNo span{font-size:28px;font-weight:800}
+#setNo small{font-size:16px;margin-left:4px}
+#skipSet{flex:0 0 auto;padding:0 18px;min-height:52px;font-size:17px}
 #guide{position:fixed;left:7%;width:86%;bottom:24%;z-index:1;pointer-events:none;opacity:0;transition:opacity .4s,filter .4s}
 #guide.show{opacity:.75}
 #guide circle,#guide polyline{fill:none;stroke:#ffffffb0;stroke-width:16;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:2 10}
@@ -111,13 +124,16 @@ button.ghost{background:transparent;border:1px solid #ffffff30;font-size:15px;mi
   </details>
   <div id="err"></div>
   <div id="log"></div>
-  <div id="ver">v12 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
+  <div id="ver">v13 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
 </div>
 
 <div id="rest" hidden>
   <div class="rl">휴식</div>
   <div id="restT">60</div>
-  <div id="restNext"></div>
+  <div id="restNext">
+    <div class="nx"><span id="nx1l">다음</span><b id="nx1">0</b></div>
+    <div class="nx sub" id="nx2w"><span id="nx2l">그다음</span><b id="nx2">0</b></div>
+  </div>
   <div class="seg"><button id="restAdd">+30초</button><button class="main" id="restSkip">바로 시작</button></div>
 </div>
 
@@ -132,9 +148,15 @@ button.ghost{background:transparent;border:1px solid #ffffff30;font-size:15px;mi
 <div id="readyTag" hidden>자세 인식 OK</div>
 
 <div id="hud">
+  <div>
+  <div id="setBar" hidden>
+    <div id="setNo"><b id="setCur">1</b><span id="setTot">/5</span><small>세트</small></div>
+    <button id="skipSet">세트 넘기기 ›</button>
+  </div>
   <div id="top">
     <div id="count">0</div>
     <div id="info"><span id="goalTxt"></span><br><span>팔꿈치 각도</span><b id="ang">–</b><span id="best"></span></div>
+  </div>
   </div>
   <div id="status">준비 중…</div>
   <div>
@@ -371,8 +393,9 @@ async function ensureReady(){
 // ---- 세션 ----
 function setGoalText(){
   if(mode==='test')$('goalTxt').textContent='최대 횟수 테스트';
-  else if(mode==='plan'){const n=daySets(plan.M,plan.week,plan.day).length,last=plan.setIdx===n-1;$('goalTxt').textContent=`${plan.setIdx+1}/${n}세트 · ${last?'최소 '+goal+'개+':'목표 '+goal+'개'}`}
+  else if(mode==='plan'){const n=daySets(plan.M,plan.week,plan.day).length,last=plan.setIdx===n-1;$('goalTxt').textContent=last?'최소 '+goal+'개+':'목표 '+goal+'개';$('setCur').textContent=plan.setIdx+1;$('setTot').textContent='/'+n}
   else $('goalTxt').textContent='목표 '+goal+'개';
+  $('setBar').hidden=mode!=='plan';
 }
 function prepSet(){
   count=0;phase='up';smooth=null;lastRepAt=0;$('count').textContent=0;
@@ -447,14 +470,17 @@ function finishSet(){
 let restTimer=null,restLeft=0;
 function startRest(sec,next,last){
   resting=true;restLeft=sec;$('rest').hidden=false;
-  $('restNext').textContent=`다음 ${plan.setIdx+1}세트: ${last?'최소 '+next+'개, 할 수 있는 만큼':next+'개'}`;
-  $('restT').textContent=restLeft;
+  const all=daySets(plan.M,plan.week,plan.day),i=plan.setIdx,n=all.length;
+  $('nx1l').textContent=`다음 ${i+1}세트`;$('nx1').textContent=all[i]+(i===n-1?'+':'');
+  if(i+1<n){$('nx2w').hidden=false;$('nx2l').textContent=`그다음 ${i+2}세트`;$('nx2').textContent=all[i+1]+(i+1===n-1?'+':'')}else $('nx2w').hidden=true;
+  $('restT').textContent=restLeft;$('restT').classList.remove('hot');
   say(`Great set! Rest ${sec} seconds.`,'cheer');
   clearInterval(restTimer);
   restTimer=setInterval(()=>{
     restLeft--;$('restT').textContent=Math.max(0,restLeft);
+    $('restT').classList.toggle('hot',restLeft<=5);
     if(restLeft===10)say('Ten seconds. Get ready.');
-    if(restLeft<=3&&restLeft>0)say(String(restLeft));
+    if(restLeft<=5&&restLeft>0)say(String(restLeft));
     if(restLeft<=0)endRest();
   },1000);
 }
@@ -648,7 +674,8 @@ $('reset').addEventListener('click',()=>{count=0;phase='up';lastRepAt=0;$('count
 $('home').addEventListener('click',()=>{if(mode==='free')record();speechSynthesis&&speechSynthesis.cancel();goHome()});
 $('voice').addEventListener('click',()=>{voiceOn=!voiceOn;if(voiceOn)unlockAudio();else speechSynthesis.cancel();syncMode()});
 $('done').addEventListener('click',finishSet);
-$('restAdd').addEventListener('click',()=>{restLeft+=30;$('restT').textContent=restLeft});
+$('restAdd').addEventListener('click',()=>{restLeft+=30;$('restT').textContent=restLeft;$('restT').classList.remove('hot')});
+$('skipSet').addEventListener('click',()=>{if(mode==='plan')finishSet()});
 $('restSkip').addEventListener('click',endRest);
 
 renderPlan();
