@@ -149,6 +149,8 @@ textarea{width:100%;border-radius:14px;border:1px solid #ffffff30;background:#ff
     <div class="seg" id="modeSeg"><button data-m="voice" class="on">음성 모드</button><button data-m="mute">무음 모드</button></div>
     <label>응원 메시지 언어 (숫자는 영어)</label>
     <div class="seg" id="langSeg"><button data-l="ko">한국어</button><button data-l="en">영어</button></div>
+    <label for="koSel">한국어 목소리</label>
+    <div class="seg"><select id="koSel" style="flex:1"></select><button id="kotest" style="flex:0 0 72px">듣기</button></div>
     <label for="voiceSel">목소리</label>
     <div class="seg"><select id="voiceSel" style="flex:1"></select><button id="vtest" style="flex:0 0 72px">듣기</button></div>
     <p class="tip">폰을 바닥에 세워 몸 옆쪽이 보이게 두세요(1.5~2m). 어깨, 팔꿈치, 손목이 모두 보여야 하고, 팔꿈치가 90도쯤 굽었다 펴지면 1회예요.</p>
@@ -163,7 +165,7 @@ textarea{width:100%;border-radius:14px;border:1px solid #ffffff30;background:#ff
   </details>
   <div id="err"></div>
   <div id="log"></div>
-  <div id="ver">v23 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
+  <div id="ver">v24 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
 </div>
 
 <div id="ask" hidden>
@@ -384,7 +386,12 @@ const RANK=v=>(/premium/i.test(v.name)?0:/enhanced|neural|natural/i.test(v.name)
 function loadVoices(){
   if(!('speechSynthesis' in window))return;
   const all=speechSynthesis.getVoices();
-  koVoice=all.filter(v=>/^ko/i.test(v.lang)).sort((a,b)=>RANK(a)-RANK(b))[0]||null;
+  const kos=all.filter(v=>/^ko/i.test(v.lang)).sort((a,b)=>RANK(a)-RANK(b)||a.name.localeCompare(b.name));
+  let ks='';try{ks=localStorage.getItem('pushup.koVoice')||''}catch{}
+  koVoice=kos.find(v=>v.voiceURI===ks)||kos[0]||null;
+  $('koSel').innerHTML=kos.length?'':'<option>한국어 음성 없음</option>';
+  kos.forEach(v=>{const o=document.createElement('option');o.value=v.voiceURI;o.textContent=v.name;if(v===koVoice)o.selected=true;$('koSel').appendChild(o)});
+  window._kos=kos;
   voices=all.filter(v=>/^en[-_]/i.test(v.lang)).sort((a,b)=>RANK(a)-RANK(b)||a.name.localeCompare(b.name));
   let saved='';try{saved=localStorage.getItem('pushup.voice')||''}catch{}
   voice=voices.find(v=>v.voiceURI===saved)||voices[0]||null;
@@ -397,8 +404,9 @@ function say(t,kind='info',lang='en'){
   if(!voiceOn||!('speechSynthesis' in window))return;
   const u=new SpeechSynthesisUtterance(t);
   if(lang==='ko'){u.lang='ko-KR';if(koVoice)u.voice=koVoice}else{u.lang='en-US';if(voice)u.voice=voice}
-  if(kind==='count'){const p=Math.min(1,count/Math.max(goal,1));u.rate=1.0+p*0.1;u.pitch=1.0+p*0.35;u.volume=1}
-  else if(kind==='cheer'){u.rate=lang==='ko'?0.9:0.72;u.pitch=1.2;u.volume=1}
+  if(lang==='ko'){u.rate=1.0;u.pitch=1.0;u.volume=1}  // 한국어는 속도·톤을 건드리면 어색해서 기본값
+  else if(kind==='count'){const p=Math.min(1,count/Math.max(goal,1));u.rate=1.0+p*0.1;u.pitch=1.0+p*0.35;u.volume=1}
+  else if(kind==='cheer'){u.rate=0.72;u.pitch=1.2;u.volume=1}
   else{u.rate=0.9;u.pitch=1.05}
   if(kind==='count'&&speechSynthesis.pending&&!window._cheering)speechSynthesis.cancel();
   u.onstart=()=>{window._cheering=kind==='cheer'};u.onend=()=>{window._cheering=false};
@@ -830,6 +838,8 @@ document.querySelectorAll('#langSeg button').forEach(b=>b.addEventListener('clic
 syncLang();
 $('freeBtn').addEventListener('click',()=>begin('free'));
 $('voiceSel').addEventListener('change',e=>{voice=voices.find(v=>v.voiceURI===e.target.value)||null;try{localStorage.setItem('pushup.voice',e.target.value)}catch{}});
+$('koSel').addEventListener('change',e=>{koVoice=(window._kos||[]).find(v=>v.voiceURI===e.target.value)||null;try{localStorage.setItem('pushup.koVoice',e.target.value)}catch{}});
+$('kotest').addEventListener('click',()=>{unlockAudio();speechSynthesis.cancel();say('벌써 절반 왔어요! 할 수 있어요!','cheer','ko')});
 $('vtest').addEventListener('click',()=>{unlockAudio();speechSynthesis.cancel();say('Seven!','count');setTimeout(()=>S('Halfway there! You got this!','절반 왔어요! 할 수 있어요!'),400)});
 $('reset').addEventListener('click',()=>{count=0;phase='up';lastRepAt=0;$('count').textContent=0;setStatus('내려가세요')});
 $('home').addEventListener('click',()=>{if(mode==='free')record();speechSynthesis&&speechSynthesis.cancel();goHome()});
