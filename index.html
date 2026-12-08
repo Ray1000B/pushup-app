@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="푸쉬업">
+<meta name="theme-color" content="#0e1116">
+<title>푸쉬업 카운터</title>
+<style>
+:root{--bg:#0e1116;--ink:#f3f5f7;--mute:#8b95a3;--acc:#ff5a1f;--ok:#2fd27a}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"Apple SD Gothic Neo",system-ui,sans-serif;overflow:hidden}
+#stage{position:fixed;inset:0}
+video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+#hud{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 16px);pointer-events:none}
+#top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+#count{font-size:clamp(96px,28vw,180px);font-weight:800;line-height:.9;text-shadow:0 4px 24px #000a;font-variant-numeric:tabular-nums}
+#count.pop{color:var(--acc)}
+#info{text-align:right;font-size:14px;color:#fff;text-shadow:0 1px 6px #000}
+#info b{display:block;font-size:22px}
+#status{align-self:center;background:#000a;padding:8px 14px;border-radius:999px;font-size:15px;text-align:center}
+#bar{height:10px;border-radius:5px;background:#ffffff30;overflow:hidden;margin-bottom:12px}
+#bar i{display:block;height:100%;width:0;background:var(--ok);transition:width .08s}
+#ctl{display:flex;gap:10px;pointer-events:auto}
+button{flex:1;min-height:56px;border:0;border-radius:16px;font:700 18px/1 inherit;font-family:inherit;color:#fff;background:#ffffff26;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+button.main{background:var(--acc)}
+button:focus-visible{outline:3px solid #fff}
+#intro{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;gap:18px;padding:24px;background:var(--bg);z-index:5}
+#intro h1{font-size:40px;line-height:1.05;margin:0}
+#intro ol{margin:0;padding-left:1.2em;color:var(--mute)}
+#intro li{margin:6px 0}
+#err{color:#ff8a8a;min-height:1.5em}
+#log{font-size:14px;color:var(--mute)}
+label{color:var(--mute);margin-bottom:-10px}
+input{min-height:56px;border-radius:14px;border:1px solid #ffffff30;background:#ffffff12;color:var(--ink);font:700 22px/1 inherit;font-family:inherit;padding:0 16px}
+</style>
+</head>
+<body>
+<div id="intro">
+  <h1>푸쉬업<br>카운터</h1>
+  <ol>
+    <li>폰을 바닥에 세워 <b>몸 옆쪽</b>이 화면에 보이게 두세요. 1.5~2m 거리가 좋아요.</li>
+    <li>어깨, 팔꿈치, 손목이 모두 보여야 해요.</li>
+    <li>가슴이 내려가 팔꿈치가 90도 정도 굽었다가 다시 펴지면 1회예요.</li>
+  </ol>
+  <label for="goal">이번 세트 목표 (개)</label>
+  <input id="goal" type="number" inputmode="numeric" min="1" max="300" value="20">
+  <button class="main" id="start">카메라 켜고 시작</button>
+  <div id="err"></div>
+  <div id="log"></div>
+</div>
+
+<div id="stage"><video id="v" playsinline muted autoplay></video><canvas id="c"></canvas></div>
+
+<div id="hud">
+  <div id="top">
+    <div id="count">0</div>
+    <div id="info"><span id="goalTxt"></span><br><span>팔꿈치 각도</span><b id="ang">–</b><span id="best"></span></div>
+  </div>
+  <div id="status">준비 중…</div>
+  <div>
+    <div id="bar"><i id="depth"></i></div>
+    <div id="ctl">
+      <button id="reset">다시 0부터</button>
+      <button id="voice">음성 켜짐</button>
+      <button class="main" id="done">세트 저장</button>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+{
+const $=id=>document.getElementById(id);
+const v=$('v'),c=$('c'),ctx=c.getContext('2d');
+const DOWN=95,UP=150;          // 팔꿈치 각도 기준 (도)
+let count=0,phase='up',voiceOn=true,landmarker=null,lastT=-1,smooth=null,lostFrames=0;
+
+const KEY='pushup.sets.v1';
+const load=()=>{try{return JSON.parse(localStorage.getItem(KEY))||[]}catch{return[]}};
+const save=a=>{try{localStorage.setItem(KEY,JSON.stringify(a))}catch{}};
+const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+const showLog=()=>{
+  const sets=load().filter(s=>s.date===today());
+  const tot=sets.reduce((a,s)=>a+s.reps,0);
+  $('log').textContent=sets.length?`오늘 ${sets.length}세트 · 총 ${tot}개 (${sets.map(s=>s.reps).join(', ')})`:'';
+  const best=Math.max(0,...load().map(s=>s.reps));
+  $('best').textContent=best?`최고 ${best}개`:'';
+};
+showLog();
+
+let goal=20;
+try{const g=+localStorage.getItem('pushup.goal');if(g>0)$('goal').value=g}catch{}
+function say(t,cut=true){
+  if(!voiceOn||!('speechSynthesis' in window))return;
+  if(cut)speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(t);u.lang='en-US';u.rate=1.15;speechSynthesis.speak(u);
+}
+const CHEERS=['Nice!','Keep it up!','You got this!','Strong!','Good form!','Keep pushing!'];
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+// 목표에 따른 영어 응원 메시지
+function cheer(n){
+  const left=goal-n;
+  if(n===goal)return 'Goal reached! Amazing job!';
+  if(n>goal)return (n-goal)%5===0?'Beyond your goal! Keep going!':'';
+  if(goal>=6&&n===Math.round(goal/2))return 'Halfway there!';
+  if(left===1)return 'Last one!';
+  if(left===3&&goal>=6)return 'Three more!';
+  if(left===5&&goal>=12)return 'Five more! Push!';
+  if(n%5===0)return pick(CHEERS);
+  return '';
+}
+function angle(a,b,c){
+  const ab=Math.atan2(a.y-b.y,a.x-b.x),cb=Math.atan2(c.y-b.y,c.x-b.x);
+  let d=Math.abs((ab-cb)*180/Math.PI);return d>180?360-d:d;
+}
+function setStatus(t){$('status').textContent=t}
+
+async function init(){
+  goal=Math.max(1,Math.min(300,parseInt($('goal').value)||20));
+  try{localStorage.setItem('pushup.goal',goal)}catch{}
+  $('goalTxt').textContent='목표 '+goal+'개';
+  $('start').disabled=true;$('start').textContent='불러오는 중…';
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280},height:{ideal:720}},audio:false});
+    v.srcObject=stream;await v.play();
+    const vision=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+    const files=await vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+    landmarker=await vision.PoseLandmarker.createFromOptions(files,{
+      baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',delegate:'GPU'},
+      runningMode:'VIDEO',numPoses:1
+    });
+    $('intro').style.display='none';
+    say("Let's go! Goal "+goal);setStatus('몸 옆쪽이 보이게 자세를 잡아주세요');
+    requestAnimationFrame(loop);
+  }catch(e){
+    $('start').disabled=false;$('start').textContent='다시 시도';
+    $('err').textContent=(e&&e.name==='NotAllowedError')?'카메라 권한이 필요해요. 설정 > Safari > 카메라에서 허용해 주세요.':'시작하지 못했어요: '+(e&&e.message||e);
+  }
+}
+
+function loop(){
+  requestAnimationFrame(loop);
+  if(!landmarker||v.readyState<2)return;
+  const t=performance.now();if(t===lastT)return;lastT=t;
+  if(c.width!==v.videoWidth){c.width=v.videoWidth;c.height=v.videoHeight}
+  const r=landmarker.detectForVideo(v,t);
+  ctx.clearRect(0,0,c.width,c.height);
+  const lm=r.landmarks&&r.landmarks[0];
+  if(!lm){if(++lostFrames>15)setStatus('사람이 안 보여요');$('ang').textContent='–';return}
+  lostFrames=0;
+  // 카메라 쪽 팔(가시성 높은 쪽) 선택: 왼쪽 11,13,15 / 오른쪽 12,14,16
+  const vis=i=>lm[i].visibility??1;
+  const L=vis(11)+vis(13)+vis(15),R=vis(12)+vis(14)+vis(16);
+  const [s,e,w]=L>=R?[11,13,15]:[12,14,16];
+  if(Math.min(vis(s),vis(e),vis(w))<0.5){setStatus('어깨·팔꿈치·손목이 다 보이게 해주세요');return}
+  const raw=angle(lm[s],lm[e],lm[w]);
+  smooth=smooth==null?raw:smooth*0.6+raw*0.4;
+  const a=Math.round(smooth);
+  $('ang').textContent=a+'°';
+  $('depth').style.width=Math.max(0,Math.min(100,(UP-a)/(UP-DOWN)*100))+'%';
+  if(phase==='up'&&a<DOWN){phase='down';setStatus('좋아요, 이제 밀어 올리세요')}
+  else if(phase==='down'&&a>UP){
+    phase='up';count++;$('count').textContent=count;
+    $('count').classList.add('pop');setTimeout(()=>$('count').classList.remove('pop'),200);
+    say(String(count));const ch=cheer(count);if(ch)say(ch,false);setStatus('내려가세요');
+  } else if(phase==='up'&&count===0)setStatus('내려가세요');
+  // 팔 그리기
+  const P=i=>[lm[i].x*c.width,lm[i].y*c.height];
+  ctx.lineWidth=Math.max(6,c.width/120);ctx.lineCap='round';
+  ctx.strokeStyle=phase==='down'?'#2fd27a':'#ff5a1f';
+  ctx.beginPath();ctx.moveTo(...P(s));ctx.lineTo(...P(e));ctx.lineTo(...P(w));ctx.stroke();
+  ctx.fillStyle='#fff';for(const i of [s,e,w]){ctx.beginPath();ctx.arc(...P(i),ctx.lineWidth,0,7);ctx.fill()}
+}
+
+$('start').addEventListener('click',()=>{say(' ');init()});
+$('reset').addEventListener('click',()=>{count=0;phase='up';$('count').textContent=0;setStatus('내려가세요')});
+$('voice').addEventListener('click',()=>{voiceOn=!voiceOn;$('voice').textContent=voiceOn?'음성 켜짐':'음성 꺼짐'});
+$('done').addEventListener('click',()=>{
+  if(count>0){const a=load();a.push({date:today(),time:Date.now(),reps:count});save(a);say(`Saved. ${count} push-ups. Well done!`)}
+  setStatus(count>0?`${count}개 저장했어요`:'저장할 횟수가 없어요');
+  count=0;phase='up';$('count').textContent=0;showLog();
+});
+}
+</script>
+</body>
+</html>
