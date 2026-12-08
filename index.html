@@ -55,7 +55,12 @@ details[open] summary{margin-bottom:4px}
 .tip{font-size:14px}
 button.ghost{background:transparent;border:1px solid #ffffff30;font-size:15px;min-height:48px}
 #rest{position:fixed;inset:0;z-index:4;background:#0e1116e6;display:flex;flex-direction:column;justify-content:center;align-items:stretch;gap:16px;padding:24px;text-align:center}
-#rest[hidden]{display:none}
+#rest[hidden],#ask[hidden]{display:none}
+#ask{position:fixed;inset:0;z-index:6;background:#0e1116f2;display:flex;flex-direction:column;justify-content:center;gap:18px;padding:24px;text-align:center}
+#ask p{margin:0;color:var(--mute);font-size:18px}
+.stepper{display:flex;gap:10px;align-items:center}
+.stepper button{flex:0 0 76px;min-height:76px;font-size:40px}
+.stepper input{flex:1;min-height:96px;text-align:center;font-size:56px;font-weight:800}
 .rl{color:#fff;font-size:clamp(32px,9vw,48px);font-weight:800}
 #restT{font-size:clamp(110px,34vw,200px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
 #restNext{display:flex;gap:12px;justify-content:center}
@@ -142,7 +147,14 @@ button.ghost{background:transparent;border:1px solid #ffffff30;font-size:15px;mi
   </details>
   <div id="err"></div>
   <div id="log"></div>
-  <div id="ver">v17 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
+  <div id="ver">v18 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
+</div>
+
+<div id="ask" hidden>
+  <div class="rl">이번 세트 몇 개 했어요?</div>
+  <p id="askSub">카메라가 센 개수: 0</p>
+  <div class="stepper"><button id="askMinus" aria-label="하나 빼기">−</button><input id="askN" type="number" inputmode="numeric" min="0" max="300"><button id="askPlus" aria-label="하나 더하기">+</button></div>
+  <div class="seg"><button id="askCancel">계속하기</button><button class="main" id="askOk">저장하고 넘기기</button></div>
 </div>
 
 <div id="rest" hidden>
@@ -759,7 +771,19 @@ $('home').addEventListener('click',()=>{if(mode==='free')record();speechSynthesi
 $('voice').addEventListener('click',()=>{voiceOn=!voiceOn;if(voiceOn)unlockAudio();else speechSynthesis.cancel();syncMode()});
 $('done').addEventListener('click',finishSet);
 $('restAdd').addEventListener('click',()=>{restLeft+=30;$('restT').textContent=restLeft;$('restT').classList.remove('hot')});
-$('skipSet').addEventListener('click',()=>{if(mode==='plan')finishSet()});
+// 세트 넘기기: 카메라가 덜 셌으면 개수를 직접 고쳐서 저장
+$('skipSet').addEventListener('click',()=>{
+  if(mode!=='plan'||resting)return;
+  $('askSub').textContent=`카메라가 센 개수: ${count}개 · 목표 ${goal}개`;
+  $('askN').value=count>0?count:goal;$('ask').hidden=false;
+});
+$('askMinus').addEventListener('click',()=>{$('askN').value=Math.max(0,(parseInt($('askN').value)||0)-1)});
+$('askPlus').addEventListener('click',()=>{$('askN').value=(parseInt($('askN').value)||0)+1});
+$('askCancel').addEventListener('click',()=>{$('ask').hidden=true});
+$('askOk').addEventListener('click',()=>{
+  const n=Math.max(0,Math.min(300,parseInt($('askN').value)||0));
+  $('ask').hidden=true;count=n;$('count').textContent=n;finishSet();
+});
 $('restSkip').addEventListener('click',endRest);
 
 renderPlan();
