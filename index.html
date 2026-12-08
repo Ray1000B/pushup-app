@@ -91,6 +91,18 @@ button.ghost{background:transparent;border:1px solid #ffffff30;font-size:15px;mi
 .cal div.plan{border:1.5px dashed #ffffffa0}
 .cal div.pt{border:1.5px dashed var(--acc);color:var(--acc)}
 .cal div.est{opacity:.55}
+.cal div[data-k]{cursor:pointer}
+.cal div.sel{box-shadow:0 0 0 3px var(--acc)}
+#dayDetail{background:#ffffff0d;border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px}
+#dayDetail[hidden]{display:none}
+.dh{display:flex;align-items:center;gap:8px}.dh h3{flex:1;margin:0;font-size:20px;color:var(--ink)}
+.dh button{flex:0 0 auto;min-height:40px;padding:0 14px;font-size:15px}
+#dayDetail h4{margin:4px 0 0;font-size:15px;color:var(--mute)}
+.dl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.dl li{display:flex;align-items:center;gap:10px;background:#ffffff0a;border-radius:12px;padding:8px 10px}
+.dl li span{flex:1}
+.del{flex:0 0 auto;min-height:40px;padding:0 14px;font-size:15px;background:#ff5a1f33}
+.del.arm{background:#e5252a}
 .cal div.skip{background:#ffffff14;color:var(--mute)}
 .note{background:#ff5a1f26;color:var(--ink)!important;padding:10px 12px;border-radius:12px}
 .cal div.t{outline:2px solid var(--acc);outline-offset:-2px}
@@ -107,6 +119,7 @@ button.ghost{background:transparent;border:1px solid #ffffff30;font-size:15px;mi
   <section class="card" id="histCard">
     <div class="mhead"><button id="mPrev" aria-label="이전 달">‹</button><h2 id="mTitle"></h2><button id="mNext" aria-label="다음 달">›</button></div>
     <div class="cal" id="cal"></div>
+    <div id="dayDetail" hidden></div>
     <p id="mSum"></p>
     <h3>최근 30일 하루 총 개수</h3>
     <div class="fig"><svg id="barChart"></svg></div>
@@ -125,7 +138,7 @@ button.ghost{background:transparent;border:1px solid #ffffff30;font-size:15px;mi
   </details>
   <div id="err"></div>
   <div id="log"></div>
-  <div id="ver">v14 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
+  <div id="ver">v15 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
 </div>
 
 <div id="rest" hidden>
@@ -577,7 +590,7 @@ function projectPlan(){
       est=true;test=false;
     }else{
       const sets=daySets(M,w,d);
-      out[date]={week:w,day:d,sets:sets.length,planned:sets.reduce((a,b)=>a+b,0),est};
+      out[date]={week:w,day:d,sets:sets.length,planned:sets.reduce((a,b)=>a+b,0),est,list:sets};
       if(d<3)d++;else{d=1;if(TEST_AFTER.includes(w))test=true;w++}
       if(w>6&&!test)break;
     }
@@ -622,7 +635,8 @@ function renderHist(){
       body=pj.test?`<small>테스트</small><small>${pj.need?pj.need+'+':''}</small>`:`<small>${pj.sets}세트</small><small>${pj.planned}개</small>`;
       if(k===today()&&plan&&plan.setIdx>0)body=`<small>${plan.setIdx}/${pj.sets}</small><small>진행중</small>`;
     }else if(t){cls.push('on');body=`<small>${t}개</small>`}
-    h+=`<div class="${cls.join(' ')}"><span>${d}</span>${body}</div>`;
+    if(k===selDay)cls.push('sel');
+    h+=`<div class="${cls.join(' ')}" data-k="${k}" role="button" tabindex="0"><span>${d}</span>${body}</div>`;
   }
   $('cal').innerHTML=h;
   const bestTest=Math.max(0,...Object.values(tests));
@@ -659,6 +673,49 @@ function drawCharts(){
    sv.innerHTML=g}
 }
 const chartRO=new ResizeObserver(()=>drawCharts());chartRO.observe($('barChart'));
+// ---- 날짜 상세 · 삭제 ----
+let selDay='';
+const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const hm=t=>{const d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+const KIND={plan:'계획 세트',test:'테스트',free:'자유 운동'};
+function renderDetail(){
+  const el=$('dayDetail');
+  if(!selDay){el.hidden=true;return}
+  el.hidden=false;
+  const [y,m,d]=selDay.split('-').map(Number),wd='일월화수목금토'[new Date(y,m-1,d).getDay()];
+  const sets=load().filter(x=>x.date===selDay).sort((a,b)=>a.time-b.time);
+  const ses=days.map((x,i)=>[x,i]).filter(([x])=>x.date===selDay);
+  const pj=projectPlan()[selDay];
+  let h=`<div class="dh"><h3>${m}월 ${d}일 (${wd})</h3><button id="ddClose" aria-label="닫기">닫기</button></div>`;
+  if(pj&&!ses.length){
+    if(pj.test)h+=`<p>예정: ${pj.label}${pj.need?` · ${pj.need}개 이상이면 다음 단계`:''}${pj.est?' (예상)':''}</p>`;
+    else{const ss=pj.list;
+      h+=`<p>예정: ${pj.week}주차 ${pj.day}일째 · ${pj.sets}세트 · 총 ${pj.planned}개${pj.est?' (예상)':''}</p><div class="sets">${ss.map((n,i)=>`<span>${n}${i===ss.length-1?'+':''}</span>`).join('')}</div>`}
+  }
+  if(ses.length){
+    h+='<h4>완료 기록</h4><ul class="dl">'+ses.map(([x,i])=>`<li><span>${x.skip?'미룸':x.test?`테스트 · 최대 ${x.max}개`:`${x.week}주차 ${x.day}일째 완료 · ${x.total}개${x.planned?` (계획 ${x.planned}개)`:''}`}</span><button class="del" data-day="${i}">삭제</button></li>`).join('')+'</ul>';
+  }
+  if(sets.length){
+    const tot=sets.reduce((a,x)=>a+x.reps,0);
+    h+=`<h4>세트 기록 · 총 ${tot}개</h4><ul class="dl">`+sets.map(x=>`<li><span>${hm(x.time)} · ${KIND[x.kind]||'운동'} · <b>${x.reps}개</b>${x.manual?' (직접 입력)':''}</span><button class="del" data-set="${x.time}">삭제</button></li>`).join('')+'</ul>';
+  }
+  if(!pj&&!ses.length&&!sets.length)h+='<p>이 날은 기록이 없어요.</p>';
+  if(ses.length||sets.length)h+='<p class="tip">기록을 지워도 지금 진행 중인 주차와 일차는 그대로예요. 계획이 틀어졌다면 "처음부터 다시 테스트"를 쓰세요.</p>';
+  el.innerHTML=h;
+}
+$('cal').addEventListener('click',e=>{const c=e.target.closest('[data-k]');if(!c)return;selDay=selDay===c.dataset.k?'':c.dataset.k;renderHist();renderDetail();if(selDay)$('dayDetail').scrollIntoView({behavior:'smooth',block:'nearest'})});
+$('cal').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.dataset.k){e.target.click()}});
+$('dayDetail').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.id==='ddClose'){selDay='';renderHist();renderDetail();return}
+  if(!b.classList.contains('del'))return;
+  if(!b.classList.contains('arm')){b.classList.add('arm');b.textContent='정말 삭제';setTimeout(()=>{if(b.isConnected){b.classList.remove('arm');b.textContent='삭제'}},3000);return}
+  if(b.dataset.set){const t=+b.dataset.set;save(load().filter(x=>x.time!==t))}
+  if(b.dataset.day){const x=days[+b.dataset.day];days.splice(+b.dataset.day,1);put(DKEY,days);
+    if(x&&x.test&&plan&&plan.tests){plan.tests=plan.tests.filter(t=>t.date!==x.date);savePlan()}}
+  renderPlan();renderDetail();
+});
+
 $('mPrev').addEventListener('click',()=>{calM.setMonth(calM.getMonth()-1);renderHist()});
 $('mNext').addEventListener('click',()=>{calM.setMonth(calM.getMonth()+1);renderHist()});
 
