@@ -110,8 +110,10 @@ button.ghost{background:transparent;border:1px solid #ffffff30;font-size:15px;mi
 .cal div.t{outline:2px solid var(--acc);outline-offset:-2px}
 .cal div.td{box-shadow:inset 0 0 0 2px #fff}
 .card h3{margin:6px 0 -6px;font-size:15px;color:var(--mute);font-weight:600}
-.fig{position:relative;height:160px}.fig svg{position:absolute;inset:0;width:100%;height:100%}
-.fig text{fill:var(--mute);font-size:11px}
+.hs{overflow-x:auto;-webkit-overflow-scrolling:touch;height:178px;border-radius:12px;background:#ffffff06}
+.hs svg{display:block;height:170px}
+.hs text{fill:var(--mute);font-size:11px}
+.lg{font-size:12px;font-weight:400;margin-left:6px}.lg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 3px 0 6px}
 </style>
 </head>
 <body>
@@ -123,10 +125,10 @@ button.ghost{background:transparent;border:1px solid #ffffff30;font-size:15px;mi
     <div class="cal" id="cal"></div>
     <div id="dayDetail" hidden></div>
     <p id="mSum"></p>
-    <h3>최근 30일 하루 총 개수</h3>
-    <div class="fig"><svg id="barChart"></svg></div>
+    <h3>하루 총 개수 <small class="lg"><i style="background:#2fd27a"></i>운동 <i style="background:#ff5a1f"></i>테스트 <i style="background:#5aa9ff"></i>자유</small></h3>
+    <div class="hs" id="barWrap"><svg id="barChart"></svg></div>
     <h3>최대 횟수 테스트 기록</h3>
-    <div class="fig"><svg id="testChart"></svg></div>
+    <div class="hs" id="testWrap"><svg id="testChart"></svg></div>
   </section>
   <details class="card">
     <summary>자유 운동 · 소리 설정</summary>
@@ -140,7 +142,7 @@ button.ghost{background:transparent;border:1px solid #ffffff30;font-size:15px;mi
   </details>
   <div id="err"></div>
   <div id="log"></div>
-  <div id="ver">v16 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
+  <div id="ver">v17 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
 </div>
 
 <div id="rest" hidden>
@@ -643,7 +645,7 @@ function renderHist(){
       if(dn.some(x=>!x.skip))cls.push('done');
       const real=dn.filter(x=>!x.skip);
       if(!real.length){cls.push('skip');body='<small>미룸</small>'}
-      else body=real.map(x=>x.test?`<s>테스트</s><small>${x.max}개</small>`:`<s>${x.sets?x.sets+'세트':x.week+'-'+x.day}</s><s>${x.planned||x.total}개</s>`).join('');
+      else body=real.map(x=>x.test?`<s>테스트</s><small>${x.max}개</small>`:`<s>${x.sets?x.sets+'세트':x.week+'-'+x.day}</s><s>${tot[k]||0}개</s>`).join('');
       if(tests[k])cls.push('t');
     }else if(pj){
       cls.push(pj.test?'pt':'plan');if(pj.est)cls.push('est');
@@ -660,34 +662,43 @@ function renderHist(){
   drawCharts();
 }
 function drawCharts(){
-  const tot=dayTotals(),tests=testsByDate();
-  // 최근 30일 막대
-  {const sv=$('barChart'),W=sv.clientWidth,H=sv.clientHeight;if(!W)return;
-   const days=[];for(let i=29;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);days.push(ds(d))}
-   const vals=days.map(d=>tot[d]||0),mx=Math.max(10,...vals),pad=22,bw=(W-8)/30;
-   let g='';
-   vals.forEach((v,i)=>{const bh=(H-pad-14)*v/mx,x=4+i*bw;
-     g+=`<rect x="${x+1}" y="${H-pad-bh}" width="${Math.max(2,bw-2)}" height="${bh}" rx="2" fill="${tests[days[i]]?'#ff5a1f':'#2fd27a'}"/>`;
-     if(v&&(v===Math.max(...vals)))g+=`<text x="${x+bw/2}" y="${H-pad-bh-4}" text-anchor="middle">${v}</text>`});
-   g+=`<line x1="0" x2="${W}" y1="${H-pad}" y2="${H-pad}" stroke="#ffffff30"/>`;
-   g+=`<text x="4" y="${H-6}">${days[0].slice(5).replace('-','/')}</text><text x="${W-4}" y="${H-6}" text-anchor="end">오늘</text>`;
-   sv.innerHTML=g}
-  // 테스트 기록 선 + 100개 목표선
-  {const sv=$('testChart'),W=sv.clientWidth,H=sv.clientHeight;
-   const pts=Object.entries(tests).sort((a,b)=>a[0]<b[0]?-1:1);
-   const top=14,bot=H-22,y=v=>bot-(bot-top)*Math.min(v,100)/100;
-   let g=`<line x1="0" x2="${W}" y1="${y(100)}" y2="${y(100)}" stroke="#ff5a1f" stroke-dasharray="5 5"/><text x="${W-4}" y="${y(100)+14}" text-anchor="end">목표 100</text>`;
+  // 날짜별 종류별 합계
+  const by={};for(const x of load()){const o=by[x.date]=by[x.date]||{plan:0,test:0,free:0};o[x.kind in o?x.kind:'free']+=x.reps}
+  const keys=Object.keys(by).sort();
+  const COL={plan:'#2fd27a',test:'#ff5a1f',free:'#5aa9ff'};
+  // 막대: 첫 기록 날부터 오늘까지, 왼쪽부터 쌓이고 넘치면 가로 스크롤
+  {const wrap=$('barWrap'),sv=$('barChart'),H=170,bw=44,pad=24,top=20;
+   let list=[];
+   if(keys.length){let d=keys[0];const end=today()>keys[keys.length-1]?today():keys[keys.length-1];while(d<=end&&list.length<400){list.push(d);d=addDays(d,1)}}
+   const W=Math.max(wrap.clientWidth,list.length*bw+8);
+   sv.setAttribute('width',W);sv.setAttribute('height',H);sv.style.width=W+'px';
+   const tot=k=>by[k]?by[k].plan+by[k].test+by[k].free:0;
+   const mx=Math.max(10,...list.map(tot));
+   let g=`<line x1="0" x2="${W}" y1="${H-pad}" y2="${H-pad}" stroke="#ffffff30"/>`;
+   if(!list.length)g+=`<text x="8" y="${H/2}">운동하면 여기에 막대가 쌓여요</text>`;
+   list.forEach((k,i)=>{
+     const x=4+i*bw;let y=H-pad;
+     for(const kind of ['plan','test','free']){const v=by[k]?by[k][kind]:0;if(!v)continue;const h=(H-pad-top)*v/mx;y-=h;g+=`<rect x="${x+6}" y="${y}" width="${bw-12}" height="${h}" fill="${COL[kind]}"/>`}
+     const t=tot(k);if(t)g+=`<text x="${x+bw/2}" y="${y-5}" text-anchor="middle" style="fill:#fff;font-weight:700;font-size:12px">${t}</text>`;
+     g+=`<text x="${x+bw/2}" y="${H-7}" text-anchor="middle"${k===today()?' style="fill:#fff;font-weight:700"':''}>${k===today()?'오늘':k.slice(5).replace('-','/')}</text>`;
+   });
+   sv.innerHTML=g;wrap.scrollLeft=wrap.scrollWidth}
+  // 테스트: 왼쪽부터 일정 간격, 넘치면 가로 스크롤
+  {const wrap=$('testWrap'),sv=$('testChart'),H=170,step=64;
+   const tests=testsByDate(),pts=Object.entries(tests).sort((a,b)=>a[0]<b[0]?-1:1);
+   const W=Math.max(wrap.clientWidth,pts.length*step+40);
+   sv.setAttribute('width',W);sv.setAttribute('height',H);sv.style.width=W+'px';
+   const top=22,bot=H-24,y=v=>bot-(bot-top)*Math.min(v,100)/100,x=i=>28+i*step;
+   let g=`<line x1="0" x2="${W}" y1="${y(100)}" y2="${y(100)}" stroke="#ff5a1f" stroke-dasharray="5 5"/><text x="${wrap.clientWidth-6}" y="${y(100)+14}" text-anchor="end">목표 100</text>`;
    g+=`<line x1="0" x2="${W}" y1="${bot}" y2="${bot}" stroke="#ffffff30"/>`;
-   if(!pts.length)g+=`<text x="${W/2}" y="${H/2}" text-anchor="middle">테스트를 하면 여기에 기록이 쌓여요</text>`;
+   if(!pts.length)g+=`<text x="8" y="${H/2}">테스트를 하면 여기에 기록이 쌓여요</text>`;
    else{
-     const x=i=>pts.length===1?W/2:24+(W-48)*i/(pts.length-1);
-     g+=`<polyline fill="none" stroke="#2fd27a" stroke-width="3" points="${pts.map((p,i)=>x(i)+','+y(p[1])).join(' ')}"/>`;
-     pts.forEach((p,i)=>{g+=`<circle cx="${x(i)}" cy="${y(p[1])}" r="5" fill="#2fd27a"/><text x="${x(i)}" y="${y(p[1])-9}" text-anchor="middle" style="fill:#fff;font-weight:700">${p[1]}</text>`;
-       if(W>360||i===0||i===pts.length-1)g+=`<text x="${x(i)}" y="${H-6}" text-anchor="middle">${p[0].slice(5).replace('-','/')}</text>`});
+     if(pts.length>1)g+=`<polyline fill="none" stroke="#2fd27a" stroke-width="3" points="${pts.map((p,i)=>x(i)+','+y(p[1])).join(' ')}"/>`;
+     pts.forEach((p,i)=>{g+=`<circle cx="${x(i)}" cy="${y(p[1])}" r="6" fill="#2fd27a"/><text x="${x(i)}" y="${y(p[1])-11}" text-anchor="middle" style="fill:#fff;font-weight:700;font-size:13px">${p[1]}</text><text x="${x(i)}" y="${H-7}" text-anchor="middle">${p[0]===today()?'오늘':p[0].slice(5).replace('-','/')}</text>`});
    }
-   sv.innerHTML=g}
+   sv.innerHTML=g;wrap.scrollLeft=wrap.scrollWidth}
 }
-const chartRO=new ResizeObserver(()=>drawCharts());chartRO.observe($('barChart'));
+const chartRO=new ResizeObserver(()=>drawCharts());chartRO.observe($('barWrap'));
 // ---- 날짜 상세 · 삭제 ----
 let selDay='';
 const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
