@@ -16,7 +16,9 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1
 video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .mirror video,.mirror canvas{transform:scaleX(-1)}
 select{min-height:56px;border-radius:14px;border:1px solid #ffffff30;background:#ffffff12;color:var(--ink);font:16px inherit;font-family:inherit;padding:0 12px}
-#camSel{flex:1 1 100%}
+#camBtn{flex:1 1 100%;min-height:48px;font-size:16px}
+.seg{display:flex;gap:8px}.seg button{min-height:48px;font-size:15px;background:#ffffff14}.seg button.on{background:#fff;color:#111}
+#ver{font-size:12px;color:var(--mute)}
 #hud{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 16px);pointer-events:none}
 #top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 #count{font-size:clamp(96px,28vw,180px);font-weight:800;line-height:.9;text-shadow:0 4px 24px #000a;font-variant-numeric:tabular-nums}
@@ -50,9 +52,16 @@ input{min-height:56px;border-radius:14px;border:1px solid #ffffff30;background:#
   </ol>
   <label for="goal">이번 세트 목표 (개)</label>
   <input id="goal" type="number" inputmode="numeric" min="1" max="300" value="20">
+  <label>카메라</label>
+  <div class="seg" id="camSeg">
+    <button data-c="front" class="on">전면</button><button data-c="back">후면</button><button data-c="ultra">후면 초광각</button>
+  </div>
+  <label for="voiceSel">목소리</label>
+  <div class="seg"><select id="voiceSel" style="flex:1"></select><button id="vtest" style="flex:0 0 72px">듣기</button></div>
   <button class="main" id="start">카메라 켜고 시작</button>
   <div id="err"></div>
   <div id="log"></div>
+  <div id="ver">v4 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
 </div>
 
 <div id="stage" class="mirror"><video id="v" playsinline muted autoplay></video><canvas id="c"></canvas></div>
@@ -66,7 +75,7 @@ input{min-height:56px;border-radius:14px;border:1px solid #ffffff30;background:#
   <div>
     <div id="bar"><i id="depth"></i></div>
     <div id="ctl">
-      <select id="camSel" aria-label="카메라 선택"></select>
+      <button id="camBtn">카메라 전환</button>
       <button id="reset">다시 0부터</button>
       <button id="voice">음성 켜짐</button>
       <button class="main" id="done">세트 저장</button>
@@ -96,11 +105,46 @@ showLog();
 
 let goal=20;
 try{const g=+localStorage.getItem('pushup.goal');if(g>0)$('goal').value=g}catch{}
-function say(t,cut=true){
-  if(!voiceOn||!('speechSynthesis' in window))return;
-  if(cut)speechSynthesis.cancel();
-  const u=new SpeechSynthesisUtterance(t);u.lang='en-US';u.rate=1.15;speechSynthesis.speak(u);
+// ---- 음성 ----
+// 무음모드에서도 소리 나게: 오디오 세션을 '재생'으로 + 무음 오디오 반복 재생
+function unlockAudio(){
+  try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch{}
+  try{
+    if(!window._sil){
+      const AC=window.AudioContext||window.webkitAudioContext,ac=new AC(),sr=8000,n=sr;
+      const b=new ArrayBuffer(44+n*2),d=new DataView(b),w=(o,t)=>[...t].forEach((ch,i)=>d.setUint8(o+i,ch.charCodeAt(0)));
+      w(0,'RIFF');d.setUint32(4,36+n*2,true);w(8,'WAVEfmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);
+      d.setUint32(24,sr,true);d.setUint32(28,sr*2,true);d.setUint16(32,2,true);d.setUint16(34,16,true);w(36,'data');d.setUint32(40,n*2,true);
+      const a=new Audio(URL.createObjectURL(new Blob([b],{type:'audio/wav'})));a.loop=true;a.setAttribute('playsinline','');a.volume=0.01;
+      window._sil=a;ac.resume&&ac.resume();
+    }
+    window._sil.play().catch(()=>{});
+  }catch{}
 }
+let voices=[],voice=null;
+const RANK=v=>(/premium/i.test(v.name)?0:/enhanced|neural|natural/i.test(v.name)?1:/Ava|Zoe|Samantha|Evan|Nathan|Tom|Allison|Susan|Noelle/i.test(v.name)?2:3)+(v.lang==='en-US'?0:0.5);
+function loadVoices(){
+  if(!('speechSynthesis' in window))return;
+  voices=speechSynthesis.getVoices().filter(v=>/^en[-_]/i.test(v.lang)).sort((a,b)=>RANK(a)-RANK(b)||a.name.localeCompare(b.name));
+  let saved='';try{saved=localStorage.getItem('pushup.voice')||''}catch{}
+  voice=voices.find(v=>v.voiceURI===saved)||voices[0]||null;
+  $('voiceSel').innerHTML='';
+  voices.forEach(v=>{const o=document.createElement('option');o.value=v.voiceURI;o.textContent=v.name+' ('+v.lang+')';if(v===voice)o.selected=true;$('voiceSel').appendChild(o)});
+}
+if('speechSynthesis' in window){loadVoices();speechSynthesis.onvoiceschanged=loadVoices}
+// kind: 'count' 힘찬 카운트 / 'cheer' 천천히 감정 담아 / 'info'
+function say(t,kind='info'){
+  if(!voiceOn||!('speechSynthesis' in window))return;
+  const u=new SpeechSynthesisUtterance(t);u.lang='en-US';if(voice)u.voice=voice;
+  if(kind==='count'){u.rate=1.05;u.pitch=1.1;u.volume=1}
+  else if(kind==='cheer'){u.rate=0.85;u.pitch=1.2;u.volume=1}
+  else{u.rate=0.95;u.pitch=1.05}
+  // 이전 카운트가 밀려 있으면 버리고 최신만 (응원은 끊지 않음)
+  if(kind==='count'&&speechSynthesis.pending&&!window._cheering)speechSynthesis.cancel();
+  u.onstart=()=>{window._cheering=kind==='cheer'};u.onend=()=>{window._cheering=false};
+  speechSynthesis.speak(u);
+}
+const NUM=n=>n+(n%10===0||n>=goal-3?'!':'');
 const CHEERS=['Nice!','Keep it up!','You got this!','Strong!','Good form!','Keep pushing!'];
 const pick=a=>a[Math.floor(Math.random()*a.length)];
 // 목표에 따른 영어 응원 메시지
@@ -136,12 +180,13 @@ async function openCam(sel){
   try{localStorage.setItem('pushup.cam',st.deviceId||'')}catch{}
   return st.deviceId;
 }
+let cams=[],camMode='front';
+try{camMode=localStorage.getItem('pushup.camMode')||'front'}catch{}
+document.querySelectorAll('#camSeg button').forEach(b=>{b.classList.toggle('on',b.dataset.c===camMode);b.addEventListener('click',()=>{camMode=b.dataset.c;try{localStorage.setItem('pushup.camMode',camMode)}catch{}document.querySelectorAll('#camSeg button').forEach(x=>x.classList.toggle('on',x===b))})});
+const nice=l=>(l||'카메라').replace(/Back/,'후면').replace(/Front/,'전면').replace(/Ultra Wide/,'초광각').replace(/Dual Wide/,'듀얼 광각').replace(/Triple/,'트리플').replace(/Telephoto/,'망원').replace(/Camera/,'카메라');
+function showCamName(){const tr=stream&&stream.getVideoTracks()[0];$('camBtn').textContent=nice(tr&&tr.label)+' · 눌러서 전환'}
 async function listCams(){
-  const cur=stream&&stream.getVideoTracks()[0].getSettings().deviceId;
-  const cams=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
-  const nice=l=>l.replace(/Back/,'후면').replace(/Front/,'전면').replace(/Ultra Wide/,'초광각').replace(/Dual Wide/,'듀얼 광각').replace(/Triple/,'트리플').replace(/Telephoto/,'망원').replace(/Camera/,'카메라');
-  $('camSel').innerHTML='';
-  cams.forEach((d,i)=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=nice(d.label||('카메라 '+(i+1)));if(d.deviceId===cur)o.selected=true;$('camSel').appendChild(o)});
+  cams=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
 }
 
 async function init(){
@@ -150,8 +195,10 @@ async function init(){
   $('goalTxt').textContent='목표 '+goal+'개';
   $('start').disabled=true;$('start').textContent='불러오는 중…';
   try{
-    await openCam({facingMode:'user'});
+    await openCam({facingMode:camMode==='front'?'user':'environment'});
     await listCams();
+    if(camMode==='ultra'){const u=cams.find(d=>/ultra|초광각/i.test(d.label));if(u)await openCam({deviceId:{exact:u.deviceId}});else setStatus('초광각 카메라를 찾지 못해 후면 카메라를 써요')}
+    showCamName();
     const vision=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
     const files=await vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
     landmarker=await vision.PoseLandmarker.createFromOptions(files,{
@@ -191,7 +238,7 @@ function loop(){
   else if(phase==='down'&&a>UP){
     phase='up';count++;$('count').textContent=count;
     $('count').classList.add('pop');setTimeout(()=>$('count').classList.remove('pop'),200);
-    say(String(count));const ch=cheer(count);if(ch)say(ch,false);setStatus('내려가세요');
+    say(NUM(count),'count');const ch=cheer(count);if(ch)setTimeout(()=>say(ch,'cheer'),350);setStatus('내려가세요');
   } else if(phase==='up'&&count===0)setStatus('내려가세요');
   // 팔 그리기
   const P=i=>[lm[i].x*c.width,lm[i].y*c.height];
@@ -201,8 +248,16 @@ function loop(){
   ctx.fillStyle='#fff';for(const i of [s,e,w]){ctx.beginPath();ctx.arc(...P(i),ctx.lineWidth,0,7);ctx.fill()}
 }
 
-$('start').addEventListener('click',()=>{say(' ');init()});
-$('camSel').addEventListener('change',async e=>{try{await openCam({deviceId:{exact:e.target.value}});setStatus('카메라를 바꿨어요')}catch(err){setStatus('이 카메라는 열 수 없어요')}});
+$('start').addEventListener('click',()=>{unlockAudio();say(' ');init()});
+$('voiceSel').addEventListener('change',e=>{voice=voices.find(v=>v.voiceURI===e.target.value)||null;try{localStorage.setItem('pushup.voice',e.target.value)}catch{}});
+$('vtest').addEventListener('click',()=>{unlockAudio();speechSynthesis.cancel();say('Seven!','count');setTimeout(()=>say('Halfway there! You got this!','cheer'),400)});
+$('camBtn').addEventListener('click',async()=>{
+  if(!cams.length)await listCams();
+  if(cams.length<2){setStatus('다른 카메라를 찾지 못했어요');return}
+  const cur=stream.getVideoTracks()[0].getSettings().deviceId;
+  const i=cams.findIndex(d=>d.deviceId===cur),next=cams[(i+1)%cams.length];
+  try{await openCam({deviceId:{exact:next.deviceId}});showCamName();setStatus(nice(next.label)+'로 바꿨어요')}catch{setStatus('이 카메라는 열 수 없어요')}
+});
 $('reset').addEventListener('click',()=>{count=0;phase='up';$('count').textContent=0;setStatus('내려가세요')});
 $('voice').addEventListener('click',()=>{voiceOn=!voiceOn;$('voice').textContent=voiceOn?'음성 켜짐':'음성 꺼짐'});
 $('done').addEventListener('click',()=>{
