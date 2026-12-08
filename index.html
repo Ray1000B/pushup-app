@@ -147,7 +147,7 @@ button.ghost{background:transparent;border:1px solid #ffffff30;font-size:15px;mi
   </details>
   <div id="err"></div>
   <div id="log"></div>
-  <div id="ver">v19 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
+  <div id="ver">v20 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
 </div>
 
 <div id="ask" hidden>
@@ -630,11 +630,21 @@ function projectPlan(){
 
 // ---- 달력 · 그래프 ----
 let calM=new Date();calM.setDate(1);
-function dayTotals(){
+// 날짜별 종류별 합계. 세트 기록이 없으면 완료 기록(days)으로 채움
+function byDate(){
+  const by={};for(const x of load()){const o=by[x.date]=by[x.date]||{plan:0,test:0,free:0};o[x.kind in o?x.kind:'free']+=x.reps}
+  for(const x of days){if(x.skip)continue;const o=by[x.date]=by[x.date]||{plan:0,test:0,free:0};
+    if(x.test&&!o.test)o.test=x.max;
+    if(x.week&&!o.plan&&x.total)o.plan=x.total}
+  return by;
+}
+function dayTotals(){const by=byDate(),m={};for(const k in by)m[k]=by[k].plan+by[k].test+by[k].free;return m}
+function dayTotalsOld(){
   const m={};for(const x of load()){m[x.date]=(m[x.date]||0)+x.reps}
   return m;
 }
-function testsByDate(){
+function testsByDate(){const by=byDate(),m={};for(const k in by)if(by[k].test)m[k]=by[k].test;return m}
+function testsByDateOld(){
   const m={};for(const x of load())if(x.kind==='test')m[x.date]=x.reps;  // 같은 날은 마지막 기록
   return m;
 }
@@ -675,7 +685,7 @@ function renderHist(){
 }
 function drawCharts(){
   // 날짜별 종류별 합계
-  const by={};for(const x of load()){const o=by[x.date]=by[x.date]||{plan:0,test:0,free:0};o[x.kind in o?x.kind:'free']+=x.reps}
+  const by=byDate();
   const keys=Object.keys(by).sort();
   const COL={plan:'#2fd27a',test:'#ff5a1f',free:'#5aa9ff'};
   // 막대: 첫 기록 날부터 오늘까지, 왼쪽부터 쌓이고 넘치면 가로 스크롤
