@@ -76,7 +76,7 @@ button.ghost{background:transparent;border:1px solid #ffffff30;font-size:15px;mi
   </details>
   <div id="err"></div>
   <div id="log"></div>
-  <div id="ver">v7 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
+  <div id="ver">v8 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
 </div>
 
 <div id="rest" hidden>
@@ -122,15 +122,47 @@ const ds=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${Stri
 const today=()=>ds(new Date());
 const yesterday=()=>{const d=new Date();d.setDate(d.getDate()-1);return ds(d)};
 
-// ---- 100개 프로그램 ----
-// 최대 횟수(M) 기준. 주 3회, 하루 5세트, 2주마다 다시 테스트해서 M 갱신.
-const LEVELS=[[5,'입문'],[15,'초급'],[30,'중급'],[50,'상급'],[1e9,'고급']];
-const levelOf=m=>LEVELS.find(l=>m<=l[0])[1];
-const restSec=w=>w<=2?60:w<=4?90:120;
-function daySets(M,w,d){
-  const f=Math.min(0.85,0.45+0.07*(w-1)+0.025*(d-1));
-  const b=M*f,r=x=>Math.max(1,Math.round(x));
-  return [r(b),r(b*1.15),r(b*0.9),r(b*0.9),r(b*1.2)];   // 마지막 세트는 '최소 N개, 가능한 만큼'
+// ---- 100개 프로그램 (Ray가 준 6주 표 그대로) ----
+// 열(col)은 가장 최근 테스트 결과로 결정. 마지막 세트는 '최소 N개, 할 수 있는 만큼'.
+// 테스트: 처음, 2주차 후, 4주차 후, 5주차 후, 6주차 후.
+const T=[null,
+ {cols:['5개 이하','6-10개','11-20개'],cut:[5,10],rest:[60,60,60],days:[
+  [[2,3,2,2,3],[6,6,4,4,5],[10,12,7,7,9]],
+  [[3,4,2,3,4],[6,8,6,6,7],[10,12,8,8,12]],
+  [[4,5,4,4,5],[8,10,7,7,10],[11,15,9,9,13]]]},
+ {cols:['5개 이하','6-10개','11-20개'],cut:[5,10],rest:[60,90,120],days:[
+  [[4,6,4,4,6],[9,11,8,8,11],[14,14,10,10,15]],
+  [[5,6,4,4,7],[10,12,9,9,13],[14,16,12,12,17]],
+  [[5,7,5,5,8],[12,13,10,10,15],[16,17,14,14,20]]]},
+ {cols:['16-20개','21-25개','26개 이상'],cut:[20,25],rest:[60,90,120],days:[
+  [[10,12,7,7,9],[12,17,13,13,17],[14,18,14,14,20]],
+  [[10,12,8,8,12],[14,19,14,14,19],[20,25,15,15,25]],
+  [[11,13,9,9,13],[16,21,15,15,21],[22,30,20,20,28]]]},
+ {cols:['16-20개','21-25개','26개 이상'],cut:[20,25],rest:[60,90,120],days:[
+  [[12,14,11,10,16],[18,22,16,16,25],[21,25,21,21,32]],
+  [[14,16,12,12,18],[20,25,20,20,28],[25,29,25,25,36]],
+  [[16,18,13,13,20],[23,28,23,23,33],[29,33,29,29,40]]]},
+ {cols:['31-35개','36-40개','41개 이상'],cut:[35,40],rest:[60,45,45],days:[
+  [[17,19,15,15,20],[28,35,25,22,35],[36,40,30,24,40]],
+  [[10,10,13,13,10,10,9,25],[18,18,20,20,14,14,16,40],[19,19,22,22,18,18,22,45]],
+  [[13,13,15,15,12,12,10,30],[18,18,20,20,17,17,20,45],[20,20,24,24,20,20,22,50]]]},
+ {cols:['46-50개','51-60개','61개 이상'],cut:[50,60],rest:[60,45,45],days:[
+  [[25,30,20,15,40],[40,50,25,25,50],[45,55,35,30,55]],
+  [[14,14,15,15,14,14,10,10,44],[20,20,23,23,20,20,18,18,53],[22,22,30,30,24,24,18,18,58]],
+  [[13,13,17,17,16,16,14,14,50],[22,22,30,30,25,25,18,18,55],[26,26,33,33,26,26,22,22,60]]]},
+];
+const NEED={3:16,5:31,6:46};          // 다음 주차로 넘어가는 테스트 최소 기록
+const TEST_AFTER=[2,4,5,6];
+const colOf=(M,w)=>{const c=T[w].cut;return M<=c[0]?0:M<=c[1]?1:2};
+const daySets=(M,w,d)=>T[w].days[d-1][colOf(M,w)];
+const restSec=(w,d)=>T[w].rest[d-1];
+const levelOf=(M,w)=>T[w].cols[colOf(M,w)]+' 열';
+// 테스트 후 다음 주차 결정 (기록이 모자라면 이전 주 반복)
+function placeAfterTest(target,M){
+  if(target<=1)return M>20?3:1;
+  if(target>=7)return 6;
+  const need=NEED[target];
+  return need&&M<need?target-1:target;
 }
 let plan=get(PKEY,null);   // {M,week,day,testDue,setIdx,tests:[{date,max}]}
 let days=get(DKEY,[]);     // [{date,week,day,total}]
@@ -144,16 +176,16 @@ function renderPlan(){
   if(!plan||plan.testDue){
     const first=!plan;
     el.innerHTML=`<h2>${first?'먼저 최대 횟수를 재볼게요':'테스트 날이에요'}</h2>
-      <p>${first?'쉬지 않고 바른 자세로 할 수 있는 만큼 해주세요. 이 결과로 레벨과 매일 세트 목표가 정해져요.':'2주 동안 수고했어요. 다시 최대 횟수를 재서 목표를 올려요. 지난 기록 '+plan.M+'개.'}</p>
+      <p>${first?'쉬지 않고 바른 자세로 할 수 있는 만큼 해주세요. 이 결과로 레벨과 매일 세트 목표가 정해져요.':(plan.week-1)+'주차까지 수고했어요. 다시 최대 횟수를 재서 다음 단계를 정해요. 지난 기록 '+plan.M+'개.'+(NEED[plan.week]?' '+plan.week+'주차로 가려면 '+NEED[plan.week]+'개 이상이 필요해요.':'')}</p>
       <p>더 못 하겠으면 멈추세요. 10초 동안 동작이 없으면 자동으로 끝나요.</p>
       ${hint}<button class="main" id="go">${first?'최대 횟수 테스트':'테스트 시작'}</button>`;
   }else{
     const sets=daySets(plan.M,plan.week,plan.day),i=plan.setIdx||0;
     const prog=Math.min(100,Math.round(plan.M));
     el.innerHTML=`<h2>${plan.week}주차 ${plan.day}일째</h2>
-      <p>레벨 ${levelOf(plan.M)} · 최대 ${plan.M}개 · 세트 사이 ${restSec(plan.week)}초 휴식</p>
-      <div class="sets">${sets.map((n,k)=>`<span class="${k<i?'d':k===i?'now':''}">${n}${k===4?'+':''}</span>`).join('')}</div>
-      <p>오늘 총 ${sets.reduce((a,b)=>a+b,0)}개 이상 · 마지막 세트는 최소 ${sets[4]}개, 할 수 있는 만큼</p>
+      <p>최대 ${plan.M}개 → ${levelOf(plan.M,plan.week)} · ${sets.length}세트 · 세트 사이 ${restSec(plan.week,plan.day)}초 휴식</p>
+      <div class="sets">${sets.map((n,k)=>`<span class="${k<i?'d':k===i?'now':''}">${n}${k===sets.length-1?'+':''}</span>`).join('')}</div>
+      <p>오늘 총 ${sets.reduce((a,b)=>a+b,0)}개 이상 · 마지막 세트는 최소 ${sets[sets.length-1]}개, 할 수 있는 만큼</p>
       <div><p style="font-size:14px;margin-bottom:6px">100개까지 ${prog}%</p><div class="meter"><i style="width:${prog}%"></i></div></div>
       ${hint}<button class="main" id="go">${i>0?`이어서 ${i+1}세트부터`:'오늘 운동 시작'}</button>`;
   }
@@ -243,7 +275,7 @@ async function ensureReady(){
 // ---- 세션 ----
 function setGoalText(){
   if(mode==='test')$('goalTxt').textContent='최대 횟수 테스트';
-  else if(mode==='plan'){const last=plan.setIdx===4;$('goalTxt').textContent=`${plan.setIdx+1}/5세트 · ${last?'최소 '+goal+'개+':'목표 '+goal+'개'}`}
+  else if(mode==='plan'){const n=daySets(plan.M,plan.week,plan.day).length,last=plan.setIdx===n-1;$('goalTxt').textContent=`${plan.setIdx+1}/${n}세트 · ${last?'최소 '+goal+'개+':'목표 '+goal+'개'}`}
   else $('goalTxt').textContent='목표 '+goal+'개';
 }
 function prepSet(){
@@ -286,8 +318,8 @@ function finishSet(){
     if(count===0){setStatus('아직 0개예요');return}
     record();
     const prev=plan?plan.M:0,M=count;
-    if(!plan)plan={M,week:1,day:1,setIdx:0,testDue:false,tests:[]};
-    else{plan.M=Math.max(M,1);plan.testDue=false;plan.setIdx=0}
+    if(!plan)plan={M,week:placeAfterTest(1,M),day:1,setIdx:0,testDue:false,tests:[]};
+    else{plan.M=Math.max(M,1);plan.testDue=false;plan.setIdx=0;plan.day=1;plan.week=placeAfterTest(plan.week,M)}
     plan.tests=(plan.tests||[]).concat({date:today(),max:M});savePlan();
     if(M>=100)say('One hundred! You did it! Incredible!','cheer');
     else if(prev&&M>prev)say(`New record! ${M}. Up ${M-prev} from last time. Awesome!`,'cheer');
@@ -298,17 +330,17 @@ function finishSet(){
   record();
   const sets=daySets(plan.M,plan.week,plan.day);
   plan.setIdx++;
-  if(plan.setIdx>=5){
+  if(plan.setIdx>=sets.length){
     const total=load().filter(x=>x.date===today()&&x.kind==='plan').reduce((a,x)=>a+x.reps,0);
     days.push({date:today(),week:plan.week,day:plan.day,total});put(DKEY,days);
     plan.setIdx=0;
-    if(plan.day<3)plan.day++;else{plan.day=1;if(plan.week%2===0)plan.testDue=true;plan.week++}
+    if(plan.day<3)plan.day++;else{plan.day=1;if(TEST_AFTER.includes(plan.week))plan.testDue=true;plan.week++;if(plan.week>6&&!plan.testDue)plan.week=6}
     savePlan();
     say(`Workout complete! ${total} push-ups today. Proud of you!`,'cheer');
     goHome();return;
   }
   savePlan();
-  startRest(restSec(plan.week),sets[plan.setIdx],plan.setIdx===4);
+  startRest(restSec(plan.week,plan.day),sets[plan.setIdx],plan.setIdx===sets.length-1);
 }
 let restTimer=null,restLeft=0;
 function startRest(sec,next,last){
@@ -339,7 +371,7 @@ function loop(){
   const r=landmarker.detectForVideo(v,t);
   ctx.clearRect(0,0,c.width,c.height);
   // 테스트와 마지막 세트: 10초 동안 동작 없으면 자동 종료
-  const open=mode==='test'||(mode==='plan'&&plan.setIdx===4);
+  const open=mode==='test'||(mode==='plan'&&plan.setIdx===daySets(plan.M,plan.week,plan.day).length-1);
   if(open&&count>0&&lastRepAt&&Date.now()-lastRepAt>10000){lastRepAt=0;finishSet();return}
   const lm=r.landmarks&&r.landmarks[0];
   if(!lm){if(++lostFrames>15)setStatus('사람이 안 보여요');$('ang').textContent='–';return}
