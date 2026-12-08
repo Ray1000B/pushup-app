@@ -738,6 +738,7 @@ function renderDetail(){
     h+=`<h4>세트 기록 · 총 ${tot}개</h4><ul class="dl">`+sets.map(x=>`<li><span>${hm(x.time)} · ${KIND[x.kind]||'운동'} · <b>${x.reps}개</b>${x.manual?' (직접 입력)':''}</span><button class="del" data-set="${x.time}">삭제</button></li>`).join('')+'</ul>';
   }
   if(!pj&&!ses.length&&!sets.length)h+='<p>이 날은 기록이 없어요.</p>';
+  if(selDay<=today())h+=`<h4>빠진 기록 추가</h4><div class="seg"><input id="addN" type="number" inputmode="numeric" min="1" max="300" placeholder="개수" style="flex:1"><button id="addBtn" style="flex:0 0 96px">추가</button></div>`;
   if(ses.length||sets.length)h+='<p class="tip">기록을 지워도 지금 진행 중인 주차와 일차는 그대로예요. 계획이 틀어졌다면 "처음부터 다시 테스트"를 쓰세요.</p>';
   el.innerHTML=h;
 }
@@ -746,6 +747,11 @@ $('cal').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.dataset.k){
 $('dayDetail').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   if(b.id==='ddClose'){selDay='';renderHist();renderDetail();return}
+  if(b.id==='addBtn'){const n=parseInt($('addN').value);if(!(n>0&&n<=300)){$('addN').focus();return}
+    const [y,m,d]=selDay.split('-').map(Number),t=selDay===today()?Date.now():new Date(y,m-1,d,12).getTime()+load().length;
+    const a=load();a.push({date:selDay,time:t,reps:n,kind:'plan',manual:true});save(a);
+    for(const x of days)if(x.date===selDay&&x.week)x.total=a.filter(r=>r.date===selDay&&r.kind==='plan').reduce((p,r)=>p+r.reps,0);put(DKEY,days);
+    renderPlan();renderDetail();return}
   if(!b.classList.contains('del'))return;
   if(!b.classList.contains('arm')){b.classList.add('arm');b.textContent='정말 삭제';setTimeout(()=>{if(b.isConnected){b.classList.remove('arm');b.textContent='삭제'}},3000);return}
   if(b.dataset.set){const t=+b.dataset.set;save(load().filter(x=>x.time!==t))}
