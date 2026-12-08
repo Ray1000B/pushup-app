@@ -120,6 +120,10 @@ button.ghost{background:transparent;border:1px solid #ffffff30;font-size:15px;mi
 .hs text{fill:var(--mute);font-size:11px}
 .lg{font-size:12px;font-weight:400;margin-left:6px}.lg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 3px 0 6px}
 textarea{width:100%;border-radius:14px;border:1px solid #ffffff30;background:#ffffff12;color:var(--ink);font:14px/1.4 ui-monospace,monospace;padding:10px}
+.bestRow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.bestRow div{background:#ffffff0d;border-radius:14px;padding:10px;text-align:center}
+.bestRow b{display:block;font-size:30px;line-height:1.1;font-variant-numeric:tabular-nums}
+.bestRow span{font-size:12px;color:var(--mute)}
 </style>
 </head>
 <body>
@@ -134,6 +138,7 @@ textarea{width:100%;border-radius:14px;border:1px solid #ffffff30;background:#ff
     <h3>하루 총 개수 <small class="lg"><i style="background:#2fd27a"></i>운동 <i style="background:#ff5a1f"></i>테스트 <i style="background:#5aa9ff"></i>자유</small></h3>
     <div class="hs" id="barWrap"><svg id="barChart"></svg></div>
     <h3>최대 횟수 테스트 기록</h3>
+    <div class="bestRow" id="bestRow"></div>
     <div class="hs" id="testWrap"><svg id="testChart"></svg></div>
   </section>
   <details class="card">
@@ -156,7 +161,7 @@ textarea{width:100%;border-radius:14px;border:1px solid #ffffff30;background:#ff
   </details>
   <div id="err"></div>
   <div id="log"></div>
-  <div id="ver">v21 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
+  <div id="ver">v22 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
 </div>
 
 <div id="ask" hidden>
@@ -714,6 +719,9 @@ function drawCharts(){
      g+=`<text x="${x+bw/2}" y="${H-7}" text-anchor="middle"${k===today()?' style="fill:#fff;font-weight:700"':''}>${k===today()?'오늘':k.slice(5).replace('-','/')}</text>`;
    });
    sv.innerHTML=g;wrap.scrollLeft=wrap.scrollWidth}
+  {const tv=Object.values(testsByDate()),bestT=tv.length?Math.max(...tv):0,last=tv.length?tv[tv.length-1]:0;
+   const bestSet=Math.max(0,...load().filter(x=>x.kind!=='test').map(x=>x.reps));
+   $('bestRow').innerHTML=`<div><b style="color:var(--ok)">${bestT||'–'}</b><span>최대 횟수 (테스트)</span></div><div><b>${bestSet||'–'}</b><span>한 세트 최고</span></div><div><b style="color:var(--acc)">${bestT?Math.max(0,100-bestT):100}</b><span>100개까지 남은 수</span></div>`}
   // 테스트: 왼쪽부터 일정 간격, 넘치면 가로 스크롤
   {const wrap=$('testWrap'),sv=$('testChart'),H=170,step=64;
    const tests=testsByDate(),pts=Object.entries(tests).sort((a,b)=>a[0]<b[0]?-1:1);
