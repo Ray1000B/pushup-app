@@ -147,7 +147,7 @@ button.ghost{background:transparent;border:1px solid #ffffff30;font-size:15px;mi
   </details>
   <div id="err"></div>
   <div id="log"></div>
-  <div id="ver">v18 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
+  <div id="ver">v19 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
 </div>
 
 <div id="ask" hidden>
@@ -299,9 +299,8 @@ function postpone(){
 }
 // 오늘 진행 중인 세트를 k번째부터 다시 (k=0이면 오늘 처음부터)
 function rewindToday(k){
-  const mine=load().filter(x=>x.date===today()&&x.kind==='plan').sort((a,b)=>a.time-b.time);
-  const drop=new Set(mine.slice(k).map(x=>x.time));
-  save(load().filter(x=>!drop.has(x.time)));
+  // 지금 진행 중인 회차(sess)의 k세트 이후 기록만 지움. 이미 완료한 다른 회차 기록은 건드리지 않음
+  save(load().filter(x=>!(x.kind==='plan'&&plan.sess&&x.sess===plan.sess&&x.set>=k)));
   plan.setIdx=k;savePlan();renderPlan();
 }
 let armed=false;
@@ -451,6 +450,7 @@ async function begin(m){
   if(voiceOn){unlockAudio();say(' ')}
   const btn=m==='free'?$('freeBtn'):$('go');btn.disabled=true;const old=btn.textContent;btn.textContent='불러오는 중…';
   try{
+    if(m==='plan'&&!(plan.setIdx>0&&plan.sess)){plan.sess=Date.now();savePlan()}
     if(m==='free'){goal=Math.max(1,Math.min(300,parseInt($('goal').value)||20));try{localStorage.setItem('pushup.goal',goal)}catch{}}
     await ensureReady();
     prepSet();announced=false;$('guide').classList.add('show');
@@ -468,7 +468,7 @@ function goHome(){
   hideGuide();$('intro').style.display='';renderPlan();
 }
 function record(){
-  if(count>0){const a=load();a.push({date:today(),time:Date.now(),reps:count,kind:mode});save(a)}
+  if(count>0){const a=load(),r={date:today(),time:Date.now(),reps:count,kind:mode};if(mode==='plan'){r.sess=plan.sess;r.set=plan.setIdx}a.push(r);save(a)}
 }
 function applyTest(M){
   if(!plan)plan={M,week:placeAfterTest(1,M),day:1,setIdx:0,testDue:false,tests:[]};
