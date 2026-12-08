@@ -147,6 +147,8 @@ textarea{width:100%;border-radius:14px;border:1px solid #ffffff30;background:#ff
     <div class="seg"><input id="goal" type="number" inputmode="numeric" min="1" max="300" value="20" style="flex:1"><button id="freeBtn" style="flex:0 0 110px">자유 시작</button></div>
     <label>소리</label>
     <div class="seg" id="modeSeg"><button data-m="voice" class="on">음성 모드</button><button data-m="mute">무음 모드</button></div>
+    <label>응원 메시지 언어 (숫자는 영어)</label>
+    <div class="seg" id="langSeg"><button data-l="ko">한국어</button><button data-l="en">영어</button></div>
     <label for="voiceSel">목소리</label>
     <div class="seg"><select id="voiceSel" style="flex:1"></select><button id="vtest" style="flex:0 0 72px">듣기</button></div>
     <p class="tip">폰을 바닥에 세워 몸 옆쪽이 보이게 두세요(1.5~2m). 어깨, 팔꿈치, 손목이 모두 보여야 하고, 팔꿈치가 90도쯤 굽었다 펴지면 1회예요.</p>
@@ -161,7 +163,7 @@ textarea{width:100%;border-radius:14px;border:1px solid #ffffff30;background:#ff
   </details>
   <div id="err"></div>
   <div id="log"></div>
-  <div id="ver">v22 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
+  <div id="ver">v23 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
 </div>
 
 <div id="ask" hidden>
@@ -376,11 +378,14 @@ const showLog=()=>{
 
 // ---- 음성 ----
 function unlockAudio(){try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch{}}
-let voices=[],voice=null;
+let voices=[],voice=null,koVoice=null,cheerLang='ko';
+try{cheerLang=localStorage.getItem('pushup.cheerLang')||'ko'}catch{}
 const RANK=v=>(/premium/i.test(v.name)?0:/enhanced|neural|natural/i.test(v.name)?1:/Ava|Zoe|Samantha|Evan|Nathan|Tom|Allison|Susan|Noelle/i.test(v.name)?2:3)+(v.lang==='en-US'?0:0.5);
 function loadVoices(){
   if(!('speechSynthesis' in window))return;
-  voices=speechSynthesis.getVoices().filter(v=>/^en[-_]/i.test(v.lang)).sort((a,b)=>RANK(a)-RANK(b)||a.name.localeCompare(b.name));
+  const all=speechSynthesis.getVoices();
+  koVoice=all.filter(v=>/^ko/i.test(v.lang)).sort((a,b)=>RANK(a)-RANK(b))[0]||null;
+  voices=all.filter(v=>/^en[-_]/i.test(v.lang)).sort((a,b)=>RANK(a)-RANK(b)||a.name.localeCompare(b.name));
   let saved='';try{saved=localStorage.getItem('pushup.voice')||''}catch{}
   voice=voices.find(v=>v.voiceURI===saved)||voices[0]||null;
   $('voiceSel').innerHTML='';
@@ -388,31 +393,34 @@ function loadVoices(){
 }
 if('speechSynthesis' in window){loadVoices();speechSynthesis.onvoiceschanged=loadVoices}
 // kind: 'count' 힘찬 카운트 / 'cheer' 천천히 감정 담아 / 'info'
-function say(t,kind='info'){
+function say(t,kind='info',lang='en'){
   if(!voiceOn||!('speechSynthesis' in window))return;
-  const u=new SpeechSynthesisUtterance(t);u.lang='en-US';if(voice)u.voice=voice;
+  const u=new SpeechSynthesisUtterance(t);
+  if(lang==='ko'){u.lang='ko-KR';if(koVoice)u.voice=koVoice}else{u.lang='en-US';if(voice)u.voice=voice}
   if(kind==='count'){const p=Math.min(1,count/Math.max(goal,1));u.rate=1.0+p*0.1;u.pitch=1.0+p*0.35;u.volume=1}
-  else if(kind==='cheer'){u.rate=0.72;u.pitch=1.25;u.volume=1}
+  else if(kind==='cheer'){u.rate=lang==='ko'?0.9:0.72;u.pitch=1.2;u.volume=1}
   else{u.rate=0.9;u.pitch=1.05}
   if(kind==='count'&&speechSynthesis.pending&&!window._cheering)speechSynthesis.cancel();
   u.onstart=()=>{window._cheering=kind==='cheer'};u.onend=()=>{window._cheering=false};
   speechSynthesis.speak(u);
 }
 const NUM=n=>n+(n%10===0||(mode!=='test'&&n>=goal-3)?'!':'');
-const CHEERS=['Nice!','Keep it up!','You got this!','Strong!','Good form!','Keep pushing!'];
+// 응원: [영어, 한국어]
+const S=(en,ko,kind='cheer')=>cheerLang==='ko'?say(ko,kind,'ko'):say(en,kind,'en');
+const CHEERS=[['Nice!','좋아요!'],['Keep it up!','계속 가요!'],['You got this!','할 수 있어요!'],['Strong!','힘 좋아요!'],['Good form!','자세 좋아요!'],['Keep pushing!','조금만 더 밀어요!'],["Don't stop!",'멈추지 마세요!'],['Breathe and push!','숨 쉬고, 밀어요!']];
 const pick=a=>a[Math.floor(Math.random()*a.length)];
 function cheer(n){
   if(mode==='test'){
-    if(plan&&n===plan.M+1)return 'New record! Keep going!';
+    if(plan&&n===plan.M+1)return ['New record! Keep going!','신기록이에요! 계속 가요!'];
     return n%5===0?pick(CHEERS):'';
   }
   const left=goal-n;
-  if(n===goal)return 'Goal reached! Amazing job!';
-  if(n>goal)return (n-goal)%5===0?'Beyond your goal! Keep going!':'';
-  if(goal>=6&&n===Math.round(goal/2))return 'Halfway there!';
-  if(left===1)return 'Last one!';
-  if(left===3&&goal>=6)return 'Three more!';
-  if(left===5&&goal>=12)return 'Five more! Push!';
+  if(n===goal)return ['Goal reached! Amazing job!','목표 달성! 정말 대단해요!'];
+  if(n>goal)return (n-goal)%5===0?['Beyond your goal! Keep going!','목표를 넘었어요! 더 가봐요!']:'';
+  if(goal>=6&&n===Math.round(goal/2))return ['Halfway there!','벌써 절반 왔어요!'];
+  if(left===1)return ['Last one!','마지막 하나! 힘내요!'];
+  if(left===3&&goal>=6)return ['Three more!','세 개 남았어요!'];
+  if(left===5&&goal>=12)return ['Five more! Push!','다섯 개 남았어요! 밀어요!'];
   if(n%5===0)return pick(CHEERS);
   return '';
 }
@@ -469,9 +477,9 @@ async function begin(m){
     await ensureReady();
     prepSet();announced=false;$('guide').classList.add('show');
     $('intro').style.display='none';
-    if(m==='test')say("Max test. Do as many as you can. Let's go!");
-    else if(m==='plan')say(`Set ${plan.setIdx+1}. ${goal} push-ups. Let's go!`);
-    else say("Let's go! Goal "+goal);
+    if(m==='test')S("Max test. Do as many as you can. Let's go!",'최대 횟수 테스트예요. 할 수 있는 만큼 해봐요!','info');
+    else if(m==='plan')S(`Set ${plan.setIdx+1}. ${goal} push-ups. Let's go!`,`${plan.setIdx+1}세트, ${goal}개! 시작해요!`,'info');
+    else S("Let's go! Goal "+goal,`목표 ${goal}개! 시작해요!`,'info');
     setStatus('몸 옆쪽이 보이게 자세를 잡아주세요');
   }catch(e){
     $('err').textContent=(e&&e.name==='NotAllowedError')?'카메라 권한이 필요해요. 설정 > Safari > 카메라에서 허용해 주세요.':'시작하지 못했어요: '+(e&&e.message||e);
@@ -494,7 +502,7 @@ function applyTest(M){
 function finishSet(){
   if(resting)return;
   if(mode==='free'){
-    record();if(count>0)say(`Saved. ${count} push-ups. Well done!`);
+    record();if(count>0)S(`Saved. ${count} push-ups. Well done!`,`${count}개 저장했어요. 잘했어요!`);
     setStatus(count>0?`${count}개 저장했어요`:'저장할 횟수가 없어요');prepSet();showLog();return;
   }
   if(mode==='test'){
@@ -503,9 +511,9 @@ function finishSet(){
     record();
     const prev=plan?plan.M:0,M=count;
     applyTest(M);
-    if(M>=100)say('One hundred! You did it! Incredible!','cheer');
-    else if(prev&&M>prev)say(`New record! ${M}. Up ${M-prev} from last time. Awesome!`,'cheer');
-    else say(`${M} push-ups. Great effort! Your plan is ready.`,'cheer');
+    if(M>=100)S('One hundred! You did it! Incredible!','백 개! 해냈어요! 정말 대단해요!');
+    else if(prev&&M>prev)S(`New record! ${M}. Up ${M-prev} from last time. Awesome!`,`신기록 ${M}개! 지난번보다 ${M-prev}개 늘었어요!`);
+    else S(`${M} push-ups. Great effort! Your plan is ready.`,`${M}개! 수고했어요. 계획이 준비됐어요.`);
     goHome();return;
   }
   // plan
@@ -518,7 +526,7 @@ function finishSet(){
     plan.setIdx=0;plan.lastDate=today();plan.lastWasTest=false;plan.back=0;plan.notice='';
     if(plan.day<3)plan.day++;else{plan.day=1;if(TEST_AFTER.includes(plan.week))plan.testDue=true;plan.week++;if(plan.week>6&&!plan.testDue)plan.week=6}
     savePlan();
-    say(`Workout complete! ${total} push-ups today. Proud of you!`,'cheer');
+    S(`Workout complete! ${total} push-ups today. Proud of you!`,`오늘 운동 끝! 총 ${total}개, 정말 자랑스러워요!`);
     goHome();return;
   }
   savePlan();
@@ -531,19 +539,19 @@ function startRest(sec,next,last){
   $('nx1l').textContent=`다음 ${i+1}세트`;$('nx1').textContent=all[i]+(i===n-1?'+':'');
   if(i+1<n){$('nx2w').hidden=false;$('nx2l').textContent=`그다음 ${i+2}세트`;$('nx2').textContent=all[i+1]+(i+1===n-1?'+':'')}else $('nx2w').hidden=true;
   $('restT').textContent=restLeft;$('restT').classList.remove('hot');
-  say(`Great set! Rest ${sec} seconds.`,'cheer');
+  S(`Great set! Rest ${sec} seconds.`,`좋은 세트였어요! ${sec}초 쉬어요.`);
   clearInterval(restTimer);
   restTimer=setInterval(()=>{
     restLeft--;$('restT').textContent=Math.max(0,restLeft);
     $('restT').classList.toggle('hot',restLeft<=5);
-    if(restLeft===10)say('Ten seconds. Get ready.');
+    if(restLeft===10)S('Ten seconds. Get ready.','10초 남았어요. 준비하세요.','info');
     if(restLeft<=5&&restLeft>0)say(String(restLeft));
     if(restLeft<=0)endRest();
   },1000);
 }
 function endRest(){
   clearInterval(restTimer);resting=false;$('rest').hidden=true;
-  prepSet();say(`Go! Set ${plan.setIdx+1}. ${goal} push-ups.`);setStatus('내려가세요');
+  prepSet();S(`Go! Set ${plan.setIdx+1}. ${goal} push-ups.`,`시작! ${plan.setIdx+1}세트, ${goal}개!`,'info');setStatus('내려가세요');
 }
 
 // ---- 자세 그림자 ----
@@ -560,7 +568,7 @@ let ready=false,readySince=0,announced=false;
 function setReady(ok,full){
   const g=$('guide');
   if(ok&&!ready){ready=true;readySince=Date.now();g.classList.add('ok');
-    if(!announced){announced=true;$('readyTag').hidden=false;$('readyTag').textContent=full?'자세 인식 OK':'자세 인식 OK (발끝까지 보이면 더 정확해요)';say('Position looks good. Start when ready!');setTimeout(()=>$('readyTag').hidden=true,2000)}}
+    if(!announced){announced=true;$('readyTag').hidden=false;$('readyTag').textContent=full?'자세 인식 OK':'자세 인식 OK (발끝까지 보이면 더 정확해요)';S('Position looks good. Start when ready!','자세 좋아요. 준비되면 시작하세요!','info');setTimeout(()=>$('readyTag').hidden=true,2000)}}
   if(!ok&&ready){ready=false;g.classList.remove('ok')}
   g.classList.toggle('show',!ok||Date.now()-readySince<1500);
 }
@@ -605,7 +613,8 @@ function loop(){
   else if(phase==='down'&&a>UP){
     phase='up';count++;lastRepAt=Date.now();$('count').textContent=count;
     $('count').classList.add('pop');setTimeout(()=>$('count').classList.remove('pop'),200);
-    say(NUM(count),'count');const ch=cheer(count);if(ch)setTimeout(()=>say(ch,'cheer'),350);
+    say(NUM(count),'count');const ch=cheer(count);// [en,ko]
+    if(ch)setTimeout(()=>S(ch[0],ch[1]),350);
     setStatus(open?'더 못 하면 10초 쉬면 자동으로 끝나요':'내려가세요');
     // 일반 세트는 목표 달성 시 자동 완료 → 휴식
     if(mode==='plan'&&!open&&count>=goal)setTimeout(()=>{if(!resting&&count>=goal)finishSet()},2200);
@@ -816,9 +825,12 @@ try{const g=+localStorage.getItem('pushup.goal');if(g>0)$('goal').value=g}catch{
 const syncMode=()=>{document.querySelectorAll('#modeSeg button').forEach(x=>x.classList.toggle('on',(x.dataset.m==='voice')===voiceOn));$('voice').textContent=voiceOn?'음성 켜짐':'무음';try{localStorage.setItem('pushup.mode',voiceOn?'voice':'mute')}catch{}};
 document.querySelectorAll('#modeSeg button').forEach(b=>b.addEventListener('click',()=>{voiceOn=b.dataset.m==='voice';syncMode()}));
 syncMode();
+const syncLang=()=>{document.querySelectorAll('#langSeg button').forEach(x=>x.classList.toggle('on',x.dataset.l===cheerLang));try{localStorage.setItem('pushup.cheerLang',cheerLang)}catch{}};
+document.querySelectorAll('#langSeg button').forEach(b=>b.addEventListener('click',()=>{cheerLang=b.dataset.l;syncLang()}));
+syncLang();
 $('freeBtn').addEventListener('click',()=>begin('free'));
 $('voiceSel').addEventListener('change',e=>{voice=voices.find(v=>v.voiceURI===e.target.value)||null;try{localStorage.setItem('pushup.voice',e.target.value)}catch{}});
-$('vtest').addEventListener('click',()=>{unlockAudio();speechSynthesis.cancel();say('Seven!','count');setTimeout(()=>say('Halfway there! You got this!','cheer'),400)});
+$('vtest').addEventListener('click',()=>{unlockAudio();speechSynthesis.cancel();say('Seven!','count');setTimeout(()=>S('Halfway there! You got this!','절반 왔어요! 할 수 있어요!'),400)});
 $('reset').addEventListener('click',()=>{count=0;phase='up';lastRepAt=0;$('count').textContent=0;setStatus('내려가세요')});
 $('home').addEventListener('click',()=>{if(mode==='free')record();speechSynthesis&&speechSynthesis.cancel();goHome()});
 $('voice').addEventListener('click',()=>{voiceOn=!voiceOn;if(voiceOn)unlockAudio();else speechSynthesis.cancel();syncMode()});
