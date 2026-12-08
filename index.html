@@ -13,7 +13,10 @@
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"Apple SD Gothic Neo",system-ui,sans-serif;overflow:hidden}
 #stage{position:fixed;inset:0}
-video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.mirror video,.mirror canvas{transform:scaleX(-1)}
+select{min-height:56px;border-radius:14px;border:1px solid #ffffff30;background:#ffffff12;color:var(--ink);font:16px inherit;font-family:inherit;padding:0 12px}
+#camSel{flex:1 1 100%}
 #hud{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:space-between;padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 16px);pointer-events:none}
 #top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 #count{font-size:clamp(96px,28vw,180px);font-weight:800;line-height:.9;text-shadow:0 4px 24px #000a;font-variant-numeric:tabular-nums}
@@ -23,7 +26,7 @@ video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;t
 #status{align-self:center;background:#000a;padding:8px 14px;border-radius:999px;font-size:15px;text-align:center}
 #bar{height:10px;border-radius:5px;background:#ffffff30;overflow:hidden;margin-bottom:12px}
 #bar i{display:block;height:100%;width:0;background:var(--ok);transition:width .08s}
-#ctl{display:flex;gap:10px;pointer-events:auto}
+#ctl{display:flex;flex-wrap:wrap;gap:10px;pointer-events:auto}
 button{flex:1;min-height:56px;border:0;border-radius:16px;font:700 18px/1 inherit;font-family:inherit;color:#fff;background:#ffffff26;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 button.main{background:var(--acc)}
 button:focus-visible{outline:3px solid #fff}
@@ -52,7 +55,7 @@ input{min-height:56px;border-radius:14px;border:1px solid #ffffff30;background:#
   <div id="log"></div>
 </div>
 
-<div id="stage"><video id="v" playsinline muted autoplay></video><canvas id="c"></canvas></div>
+<div id="stage" class="mirror"><video id="v" playsinline muted autoplay></video><canvas id="c"></canvas></div>
 
 <div id="hud">
   <div id="top">
@@ -63,6 +66,7 @@ input{min-height:56px;border-radius:14px;border:1px solid #ffffff30;background:#
   <div>
     <div id="bar"><i id="depth"></i></div>
     <div id="ctl">
+      <select id="camSel" aria-label="카메라 선택"></select>
       <button id="reset">다시 0부터</button>
       <button id="voice">음성 켜짐</button>
       <button class="main" id="done">세트 저장</button>
@@ -116,6 +120,29 @@ function angle(a,b,c){
   let d=Math.abs((ab-cb)*180/Math.PI);return d>180?360-d:d;
 }
 function setStatus(t){$('status').textContent=t}
+// 카메라 열기 / 목록 (초광각 렌즈가 있으면 목록에 나와요)
+let stream=null;
+async function openCam(sel){
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  stream=await navigator.mediaDevices.getUserMedia({video:{...sel,width:{ideal:1920},height:{ideal:1080}},audio:false});
+  v.srcObject=stream;await v.play();
+  const tr=stream.getVideoTracks()[0],st=tr.getSettings?tr.getSettings():{};
+  const lab=(tr.label||'').toLowerCase();
+  const front=st.facingMode==='user'||/front|전면/.test(lab);
+  $('stage').classList.toggle('mirror',front);
+  // 줌을 지원하면 가장 넓게
+  try{const cap=tr.getCapabilities&&tr.getCapabilities();if(cap&&cap.zoom)await tr.applyConstraints({advanced:[{zoom:cap.zoom.min}]})}catch{}
+  smooth=null;phase='up';
+  try{localStorage.setItem('pushup.cam',st.deviceId||'')}catch{}
+  return st.deviceId;
+}
+async function listCams(){
+  const cur=stream&&stream.getVideoTracks()[0].getSettings().deviceId;
+  const cams=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
+  const nice=l=>l.replace(/Back/,'후면').replace(/Front/,'전면').replace(/Ultra Wide/,'초광각').replace(/Dual Wide/,'듀얼 광각').replace(/Triple/,'트리플').replace(/Telephoto/,'망원').replace(/Camera/,'카메라');
+  $('camSel').innerHTML='';
+  cams.forEach((d,i)=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=nice(d.label||('카메라 '+(i+1)));if(d.deviceId===cur)o.selected=true;$('camSel').appendChild(o)});
+}
 
 async function init(){
   goal=Math.max(1,Math.min(300,parseInt($('goal').value)||20));
@@ -123,8 +150,8 @@ async function init(){
   $('goalTxt').textContent='목표 '+goal+'개';
   $('start').disabled=true;$('start').textContent='불러오는 중…';
   try{
-    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280},height:{ideal:720}},audio:false});
-    v.srcObject=stream;await v.play();
+    await openCam({facingMode:'user'});
+    await listCams();
     const vision=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
     const files=await vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
     landmarker=await vision.PoseLandmarker.createFromOptions(files,{
@@ -175,6 +202,7 @@ function loop(){
 }
 
 $('start').addEventListener('click',()=>{say(' ');init()});
+$('camSel').addEventListener('change',async e=>{try{await openCam({deviceId:{exact:e.target.value}});setStatus('카메라를 바꿨어요')}catch(err){setStatus('이 카메라는 열 수 없어요')}});
 $('reset').addEventListener('click',()=>{count=0;phase='up';$('count').textContent=0;setStatus('내려가세요')});
 $('voice').addEventListener('click',()=>{voiceOn=!voiceOn;$('voice').textContent=voiceOn?'음성 켜짐':'음성 꺼짐'});
 $('done').addEventListener('click',()=>{
