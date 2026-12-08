@@ -49,6 +49,8 @@ details[open] summary{margin-bottom:4px}
 .sets span{min-width:52px;padding:10px 12px;border-radius:12px;background:#ffffff14;text-align:center;font-weight:800;font-size:20px;font-variant-numeric:tabular-nums}
 .sets span.d{background:var(--ok);color:#06210f}
 .sets span.now{outline:2px solid var(--acc)}
+.sets span[data-rw]{cursor:pointer}
+.sets span.arm{background:#e5252a;color:#fff;font-size:15px}
 .meter{height:12px;border-radius:6px;background:#ffffff1a;overflow:hidden}.meter i{display:block;height:100%;background:var(--acc)}
 .tip{font-size:14px}
 button.ghost{background:transparent;border:1px solid #ffffff30;font-size:15px;min-height:48px}
@@ -138,7 +140,7 @@ button.ghost{background:transparent;border:1px solid #ffffff30;font-size:15px;mi
   </details>
   <div id="err"></div>
   <div id="log"></div>
-  <div id="ver">v15 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
+  <div id="ver">v16 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
 </div>
 
 <div id="rest" hidden>
@@ -281,6 +283,13 @@ function postpone(){
   plan.notice=went?`내일로 미뤘어요. 한 단계 전(${plan.week}주차 ${plan.day}일째)을 다시 해요.`:'내일로 미뤘어요.';
   days.push({date:today(),skip:true});put(DKEY,days);savePlan();renderPlan();
 }
+// 오늘 진행 중인 세트를 k번째부터 다시 (k=0이면 오늘 처음부터)
+function rewindToday(k){
+  const mine=load().filter(x=>x.date===today()&&x.kind==='plan').sort((a,b)=>a.time-b.time);
+  const drop=new Set(mine.slice(k).map(x=>x.time));
+  save(load().filter(x=>!drop.has(x.time)));
+  plan.setIdx=k;savePlan();renderPlan();
+}
 let armed=false;
 function resetPlan(btn){
   if(!armed){armed=true;btn.textContent='한 번 더 누르면 처음부터 (기록은 남아요)';setTimeout(()=>{armed=false;if(btn.isConnected)btn.textContent='처음부터 다시 테스트'},4000);return}
@@ -306,7 +315,7 @@ function renderPlan(){
     const prog=Math.min(100,Math.round(plan.M));
     el.innerHTML=`<h2>${plan.week}주차 ${plan.day}일째</h2>
       <p>최대 ${plan.M}개 → ${levelOf(plan.M,plan.week)} · ${sets.length}세트 · 세트 사이 ${restSec(plan.week,plan.day)}초 휴식</p>
-      <div class="sets">${sets.map((n,k)=>`<span class="${k<i?'d':k===i?'now':''}">${n}${k===sets.length-1?'+':''}</span>`).join('')}</div>
+      <div class="sets" id="todaySets">${sets.map((n,k)=>k<i?`<span class="d" role="button" data-rw="${k}">${n}${k===sets.length-1?'+':''}</span>`:`<span class="${k===i?'now':''}">${n}${k===sets.length-1?'+':''}</span>`).join('')}</div>${i>0?'<p class="tip">완료한 세트 숫자를 누르면 그 세트부터 다시 해요. 1세트를 누르면 오늘 기록을 지우고 처음부터 시작해요.</p>':''}
       <p>오늘 총 ${sets.reduce((a,b)=>a+b,0)}개 이상 · 마지막 세트는 최소 ${sets[sets.length-1]}개, 할 수 있는 만큼</p>
       <div><p style="font-size:14px;margin-bottom:6px">100개까지 ${prog}%</p><div class="meter"><i style="width:${prog}%"></i></div></div>
       ${note}${hint}${nextDate()>today()?`<p>다음 운동일: ${nextDate().slice(5).replace('-','/')}</p>`:''}<button class="main" id="go">${i>0?`이어서 ${i+1}세트부터`:'오늘 운동 시작'}</button>
@@ -314,6 +323,12 @@ function renderPlan(){
   }
   $('go').onclick=()=>{if(plan&&plan.notice){plan.notice='';savePlan()}begin(!plan||plan.testDue?'test':'plan')};
   if($('ppBtn'))$('ppBtn').onclick=postpone;
+  if($('todaySets'))$('todaySets').onclick=e=>{
+    const c=e.target.closest('[data-rw]');if(!c)return;
+    const k=+c.dataset.rw;
+    if(!c.classList.contains('arm')){c.classList.add('arm');c.dataset.t=c.textContent;c.textContent=k===0?'처음부터?':'지울까요?';setTimeout(()=>{if(c.isConnected){c.classList.remove('arm');c.textContent=c.dataset.t}},3000);return}
+    rewindToday(k);
+  };
   if($('rsBtn'))$('rsBtn').onclick=e=>resetPlan(e.currentTarget);
   if($('manualBtn'))$('manualBtn').onclick=()=>{
     const M=parseInt($('manualMax').value);
