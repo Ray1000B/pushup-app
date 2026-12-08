@@ -22,9 +22,9 @@ select{min-height:56px;border-radius:14px;border:1px solid #ffffff30;background:
 #top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 #count{font-size:clamp(96px,28vw,180px);font-weight:800;line-height:.9;text-shadow:0 4px 24px #000a;font-variant-numeric:tabular-nums}
 #count.pop{color:var(--acc)}
-#info{text-align:right;font-size:14px;color:#fff;text-shadow:0 1px 6px #000}
-#info b{display:block;font-size:22px}
-#status{align-self:center;background:#000a;padding:8px 14px;border-radius:999px;font-size:15px;text-align:center}
+#info{text-align:right;font-size:18px;font-weight:700;color:#fff;text-shadow:0 1px 6px #000}
+#info b{display:block;font-size:26px}
+#status{align-self:center;background:#000b;padding:12px 20px;border-radius:24px;font-size:clamp(20px,5.5vw,28px);font-weight:800;line-height:1.25;text-align:center;max-width:92vw}
 #bar{height:10px;border-radius:5px;background:#ffffff30;overflow:hidden;margin-bottom:12px}
 #bar i{display:block;height:100%;width:0;background:var(--ok);transition:width .08s}
 #ctl{display:flex;flex-wrap:wrap;gap:10px;pointer-events:auto}
@@ -54,11 +54,12 @@ details[open] summary{margin-bottom:4px}
 button.ghost{background:transparent;border:1px solid #ffffff30;font-size:15px;min-height:48px}
 #rest{position:fixed;inset:0;z-index:4;background:#0e1116e6;display:flex;flex-direction:column;justify-content:center;align-items:stretch;gap:16px;padding:24px;text-align:center}
 #rest[hidden]{display:none}
-.rl{color:var(--mute);font-size:20px}
+.rl{color:#fff;font-size:clamp(32px,9vw,48px);font-weight:800}
 #restT{font-size:clamp(110px,34vw,200px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
 #restNext{display:flex;gap:12px;justify-content:center}
 .nx{flex:1;max-width:220px;background:#ffffff12;border-radius:20px;padding:12px 8px;display:flex;flex-direction:column;align-items:center}
-.nx span{font-size:16px;color:var(--mute)}
+.nx span{font-size:clamp(24px,6.5vw,34px);font-weight:800;color:#fff;line-height:1.2;margin-bottom:6px}
+.nx.sub span{font-size:clamp(20px,5.2vw,28px);color:#ffffffc0}
 .nx b{font-size:clamp(56px,17vw,96px);line-height:1;font-variant-numeric:tabular-nums}
 .nx.sub b{font-size:clamp(40px,12vw,68px);color:#ffffffb0}
 #restT{transition:color .2s,transform .2s}
@@ -124,7 +125,7 @@ button.ghost{background:transparent;border:1px solid #ffffff30;font-size:15px;mi
   </details>
   <div id="err"></div>
   <div id="log"></div>
-  <div id="ver">v13 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
+  <div id="ver">v14 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
 </div>
 
 <div id="rest" hidden>
