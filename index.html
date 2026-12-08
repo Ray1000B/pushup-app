@@ -111,7 +111,7 @@ button.ghost{background:transparent;border:1px solid #ffffff30;font-size:15px;mi
   </details>
   <div id="err"></div>
   <div id="log"></div>
-  <div id="ver">v11 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
+  <div id="ver">v12 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
 </div>
 
 <div id="rest" hidden>
@@ -282,7 +282,7 @@ function renderPlan(){
   if($('manualBtn'))$('manualBtn').onclick=()=>{
     const M=parseInt($('manualMax').value);
     if(!(M>0&&M<=300)){$('manualMax').focus();return}
-    const a=load();a.push({date:today(),time:Date.now(),reps:M,kind:'test',manual:true});save(a);
+    const a=load().filter(x=>!(x.kind==='test'&&x.date===today()));a.push({date:today(),time:Date.now(),reps:M,kind:'test',manual:true});save(a);
     applyTest(M);renderPlan();
   };
   showLog();
@@ -407,9 +407,9 @@ function record(){
 function applyTest(M){
   if(!plan)plan={M,week:placeAfterTest(1,M),day:1,setIdx:0,testDue:false,tests:[]};
   else{plan.M=Math.max(M,1);plan.testDue=false;plan.setIdx=0;plan.day=1;plan.week=placeAfterTest(plan.week,M)}
-  plan.tests=(plan.tests||[]).concat({date:today(),max:M});savePlan();
+  plan.tests=(plan.tests||[]).filter(t=>t.date!==today()).concat({date:today(),max:M});savePlan();
   plan.lastDate=today();plan.lastWasTest=true;plan.back=0;plan.notice='';savePlan();
-  days.push({date:today(),test:true,max:M});put(DKEY,days);
+  days=days.filter(x=>!(x.test&&x.date===today()));days.push({date:today(),test:true,max:M});put(DKEY,days);
 }
 function finishSet(){
   if(resting)return;
@@ -419,6 +419,7 @@ function finishSet(){
   }
   if(mode==='test'){
     if(count===0){setStatus('아직 0개예요');return}
+    {const a=load().filter(x=>!(x.kind==='test'&&x.date===today()));save(a)}
     record();
     const prev=plan?plan.M:0,M=count;
     applyTest(M);
@@ -565,7 +566,7 @@ function dayTotals(){
   return m;
 }
 function testsByDate(){
-  const m={};for(const x of load())if(x.kind==='test')m[x.date]=Math.max(m[x.date]||0,x.reps);
+  const m={};for(const x of load())if(x.kind==='test')m[x.date]=x.reps;  // 같은 날은 마지막 기록
   return m;
 }
 function renderHist(){
