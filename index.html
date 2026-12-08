@@ -77,6 +77,8 @@ button.ghost{background:transparent;border:1px solid #ffffff30;font-size:15px;mi
 .cal div.plan{border:1.5px dashed #ffffffa0}
 .cal div.pt{border:1.5px dashed var(--acc);color:var(--acc)}
 .cal div.est{opacity:.55}
+.cal div.skip{background:#ffffff14;color:var(--mute)}
+.note{background:#ff5a1f26;color:var(--ink)!important;padding:10px 12px;border-radius:12px}
 .cal div.t{outline:2px solid var(--acc);outline-offset:-2px}
 .cal div.td{box-shadow:inset 0 0 0 2px #fff}
 .card h3{margin:6px 0 -6px;font-size:15px;color:var(--mute);font-weight:600}
@@ -106,11 +108,10 @@ button.ghost{background:transparent;border:1px solid #ffffff30;font-size:15px;mi
     <label for="voiceSel">목소리</label>
     <div class="seg"><select id="voiceSel" style="flex:1"></select><button id="vtest" style="flex:0 0 72px">듣기</button></div>
     <p class="tip">폰을 바닥에 세워 몸 옆쪽이 보이게 두세요(1.5~2m). 어깨, 팔꿈치, 손목이 모두 보여야 하고, 팔꿈치가 90도쯤 굽었다 펴지면 1회예요.</p>
-    <button id="resetPlan" class="ghost">프로그램 처음부터 다시</button>
   </details>
   <div id="err"></div>
   <div id="log"></div>
-  <div id="ver">v10 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
+  <div id="ver">v11 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
 </div>
 
 <div id="rest" hidden>
@@ -210,17 +211,58 @@ let plan=get(PKEY,null);   // {M,week,day,testDue,setIdx,tests:[{date,max}]}
 let days=get(DKEY,[]);     // [{date,week,day,total}]
 const savePlan=()=>put(PKEY,plan);
 
+// ---- 일정: 이틀에 한 번. 밀리면 밀린 횟수만큼 이전 날로 (최대 2번) ----
+const dayDiff=(a,b)=>{const p=k=>{const [y,m,d]=k.split('-').map(Number);return Date.UTC(y,m-1,d)};return Math.round((p(b)-p(a))/864e5)};
+function lastSession(){for(let i=days.length-1;i>=0;i--)if(!days[i].skip)return days[i];return null}
+function nextDate(){
+  if(!plan)return today();
+  if(plan.setIdx>0)return today();
+  if(!plan.lastDate){const l=lastSession();if(l){plan.lastDate=l.date;plan.lastWasTest=!!l.test}}
+  if(!plan.lastDate)return today();
+  const n=addDays(plan.lastDate,plan.lastWasTest?1:2);
+  return n>today()?n:today();
+}
+function stepBack(){
+  if(plan.day>1)plan.day--;else if(plan.week>1){plan.week--;plan.day=3}else return false;
+  return true;
+}
+function checkMissed(){
+  if(!plan||plan.testDue||plan.setIdx>0||!plan.lastDate)return;
+  const exp=addDays(plan.lastDate,plan.lastWasTest?1:2),late=dayDiff(exp,today());
+  if(late<2)return;
+  const missed=Math.floor(late/2),room=Math.max(0,2-(plan.back||0));
+  let went=0;for(let i=0;i<Math.min(missed,room);i++)if(stepBack())went++;
+  plan.back=(plan.back||0)+went;
+  plan.lastDate=addDays(today(),-2);plan.lastWasTest=false;
+  plan.notice=late>=14?`${late}일 쉬었어요. 처음부터 다시 테스트하는 것도 좋아요.`:went?`${missed}번 밀려서 ${went}단계 전(${plan.week}주차 ${plan.day}일째)로 돌아갔어요.`:`${missed}번 밀렸어요. 일정을 오늘부터 다시 잡았어요.`;
+  savePlan();
+}
+function postpone(){
+  // 오늘 못 함 → 내일로, 한 단계 이전 날로 (운동 사이 최대 2번)
+  let went=false;
+  if(!plan.testDue&&(plan.back||0)<2&&stepBack()){plan.back=(plan.back||0)+1;went=true}
+  plan.setIdx=0;plan.lastDate=addDays(today(),-1);plan.lastWasTest=false;
+  plan.notice=went?`내일로 미뤘어요. 한 단계 전(${plan.week}주차 ${plan.day}일째)을 다시 해요.`:'내일로 미뤘어요.';
+  days.push({date:today(),skip:true});put(DKEY,days);savePlan();renderPlan();
+}
+let armed=false;
+function resetPlan(btn){
+  if(!armed){armed=true;btn.textContent='한 번 더 누르면 처음부터 (기록은 남아요)';setTimeout(()=>{armed=false;if(btn.isConnected)btn.textContent='처음부터 다시 테스트'},4000);return}
+  armed=false;plan=null;try{localStorage.removeItem(PKEY)}catch{}renderPlan();
+}
 function renderPlan(){
+  checkMissed();
   const el=$('planCard');
-  const todayDone=days.some(x=>x.date===today()&&!x.test);
-  const yDone=days.some(x=>x.date===yesterday()&&!x.test);
+  const todayDone=days.some(x=>x.date===today()&&x.week);
+  const yDone=days.some(x=>x.date===yesterday()&&x.week);
+  const note=plan&&plan.notice?`<p class="note">${plan.notice}</p>`:'';
   const hint=todayDone?'<p>오늘 운동 완료! 내일은 쉬고 모레 이어가요.</p>':yDone?'<p>어제 운동했어요. 하루 쉬면 근육이 더 잘 회복돼요.</p>':'';
   if(!plan||plan.testDue){
     const first=!plan;
     el.innerHTML=`<h2>${first?'먼저 최대 횟수를 재볼게요':'테스트 날이에요'}</h2>
       <p>${first?'쉬지 않고 바른 자세로 할 수 있는 만큼 해주세요. 이 결과로 레벨과 매일 세트 목표가 정해져요.':(plan.week-1)+'주차까지 수고했어요. 다시 최대 횟수를 재서 다음 단계를 정해요. 지난 기록 '+plan.M+'개.'+(NEED[plan.week]?' '+plan.week+'주차로 가려면 '+NEED[plan.week]+'개 이상이 필요해요.':'')}</p>
       <p>더 못 하겠으면 멈추세요. 10초 동안 동작이 없으면 자동으로 끝나요.</p>
-      ${hint}<button class="main" id="go">${first?'카메라로 최대 횟수 테스트':'카메라로 테스트 시작'}</button>
+      ${note}${hint}<button class="main" id="go">${first?'카메라로 최대 횟수 테스트':'카메라로 테스트 시작'}</button>
       <label for="manualMax">이미 재봤다면 직접 입력</label>
       <div class="seg"><input id="manualMax" type="number" inputmode="numeric" min="1" max="300" placeholder="최대 횟수" style="flex:1"><button id="manualBtn" style="flex:0 0 96px">입력</button></div>`;
   }else{
@@ -231,9 +273,12 @@ function renderPlan(){
       <div class="sets">${sets.map((n,k)=>`<span class="${k<i?'d':k===i?'now':''}">${n}${k===sets.length-1?'+':''}</span>`).join('')}</div>
       <p>오늘 총 ${sets.reduce((a,b)=>a+b,0)}개 이상 · 마지막 세트는 최소 ${sets[sets.length-1]}개, 할 수 있는 만큼</p>
       <div><p style="font-size:14px;margin-bottom:6px">100개까지 ${prog}%</p><div class="meter"><i style="width:${prog}%"></i></div></div>
-      ${hint}<button class="main" id="go">${i>0?`이어서 ${i+1}세트부터`:'오늘 운동 시작'}</button>`;
+      ${note}${hint}${nextDate()>today()?`<p>다음 운동일: ${nextDate().slice(5).replace('-','/')}</p>`:''}<button class="main" id="go">${i>0?`이어서 ${i+1}세트부터`:'오늘 운동 시작'}</button>
+      <div class="seg"><button class="ghost" id="ppBtn">오늘 못 해요 (미루기)</button><button class="ghost" id="rsBtn">처음부터 다시 테스트</button></div>`;
   }
-  $('go').onclick=()=>begin(!plan||plan.testDue?'test':'plan');
+  $('go').onclick=()=>{if(plan&&plan.notice){plan.notice='';savePlan()}begin(!plan||plan.testDue?'test':'plan')};
+  if($('ppBtn'))$('ppBtn').onclick=postpone;
+  if($('rsBtn'))$('rsBtn').onclick=e=>resetPlan(e.currentTarget);
   if($('manualBtn'))$('manualBtn').onclick=()=>{
     const M=parseInt($('manualMax').value);
     if(!(M>0&&M<=300)){$('manualMax').focus();return}
@@ -363,6 +408,7 @@ function applyTest(M){
   if(!plan)plan={M,week:placeAfterTest(1,M),day:1,setIdx:0,testDue:false,tests:[]};
   else{plan.M=Math.max(M,1);plan.testDue=false;plan.setIdx=0;plan.day=1;plan.week=placeAfterTest(plan.week,M)}
   plan.tests=(plan.tests||[]).concat({date:today(),max:M});savePlan();
+  plan.lastDate=today();plan.lastWasTest=true;plan.back=0;plan.notice='';savePlan();
   days.push({date:today(),test:true,max:M});put(DKEY,days);
 }
 function finishSet(){
@@ -388,7 +434,7 @@ function finishSet(){
   if(plan.setIdx>=sets.length){
     const total=load().filter(x=>x.date===today()&&x.kind==='plan').reduce((a,x)=>a+x.reps,0);
     days.push({date:today(),week:plan.week,day:plan.day,total,sets:sets.length,planned:sets.reduce((a,b)=>a+b,0)});put(DKEY,days);
-    plan.setIdx=0;
+    plan.setIdx=0;plan.lastDate=today();plan.lastWasTest=false;plan.back=0;plan.notice='';
     if(plan.day<3)plan.day++;else{plan.day=1;if(TEST_AFTER.includes(plan.week))plan.testDue=true;plan.week++;if(plan.week>6&&!plan.testDue)plan.week=6}
     savePlan();
     say(`Workout complete! ${total} push-ups today. Proud of you!`,'cheer');
@@ -492,10 +538,7 @@ function addDays(k,n){const [y,m,d]=k.split('-').map(Number);return ds(new Date(
 function projectPlan(){
   const out={};if(!plan)return out;
   // 오늘 운동 완료 → 모레, 오늘 테스트만 → 내일, 어제 운동 → 내일, 그 외 → 오늘
-  const lastE=days[days.length-1]||{},inProg=plan.setIdx>0;
-  let date=today();
-  if(!inProg&&lastE.date===today())date=addDays(today(),lastE.test?1:2);
-  else if(!inProg&&lastE.date===yesterday()&&!lastE.test)date=addDays(today(),1);
+  let date=nextDate();
   let w=plan.week,d=plan.day,M=plan.M,test=plan.testDue,guard=0,est=false;
   while(guard++<40){
     if(test){
@@ -541,8 +584,10 @@ function renderHist(){
     if(t){mt+=t;md++}
     let cls=[k===today()?'td':''],body='';
     if(dn){
-      cls.push('done');
-      body=dn.map(x=>x.test?`<s>테스트</s><small>${x.max}개</small>`:`<s>${x.sets?x.sets+'세트':x.week+'-'+x.day}</s><s>${x.planned||x.total}개</s>`).join('');
+      if(dn.some(x=>!x.skip))cls.push('done');
+      const real=dn.filter(x=>!x.skip);
+      if(!real.length){cls.push('skip');body='<small>미룸</small>'}
+      else body=real.map(x=>x.test?`<s>테스트</s><small>${x.max}개</small>`:`<s>${x.sets?x.sets+'세트':x.week+'-'+x.day}</s><s>${x.planned||x.total}개</s>`).join('');
       if(tests[k])cls.push('t');
     }else if(pj){
       cls.push(pj.test?'pt':'plan');if(pj.est)cls.push('est');
@@ -604,11 +649,7 @@ $('voice').addEventListener('click',()=>{voiceOn=!voiceOn;if(voiceOn)unlockAudio
 $('done').addEventListener('click',finishSet);
 $('restAdd').addEventListener('click',()=>{restLeft+=30;$('restT').textContent=restLeft});
 $('restSkip').addEventListener('click',endRest);
-let armed=false;
-$('resetPlan').addEventListener('click',e=>{
-  if(!armed){armed=true;e.target.textContent='한 번 더 누르면 초기화돼요 (기록은 남아요)';setTimeout(()=>{armed=false;e.target.textContent='프로그램 처음부터 다시'},4000);return}
-  plan=null;try{localStorage.removeItem(PKEY)}catch{}armed=false;e.target.textContent='프로그램 처음부터 다시';renderPlan();
-});
+
 renderPlan();
 }
 </script>
