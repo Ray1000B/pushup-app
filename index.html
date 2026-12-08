@@ -69,7 +69,14 @@ button.ghost{background:transparent;border:1px solid #ffffff30;font-size:15px;mi
 .cal b{font-size:12px;color:var(--mute);font-weight:600}
 .cal div{aspect-ratio:1;border-radius:10px;background:#ffffff08;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:13px;line-height:1.1;position:relative}
 .cal div small{font-size:11px;font-weight:800}
-.cal div.on{background:color-mix(in srgb,var(--ok) calc(var(--k)*100%),#ffffff10);color:#06210f}
+.cal div{justify-content:flex-start;padding-top:3px;aspect-ratio:auto;min-height:58px;gap:1px}
+.cal div span{font-size:12px;color:var(--mute)}
+.cal div.on{background:#2fd27a40}
+.cal div.done{background:var(--ok);color:#06210f}.cal div.done span{color:#06210f}
+.cal div s,.cal div small{font-size:10.5px;font-weight:800;white-space:nowrap}
+.cal div.plan{border:1.5px dashed #ffffffa0}
+.cal div.pt{border:1.5px dashed var(--acc);color:var(--acc)}
+.cal div.est{opacity:.55}
 .cal div.t{outline:2px solid var(--acc);outline-offset:-2px}
 .cal div.td{box-shadow:inset 0 0 0 2px #fff}
 .card h3{margin:6px 0 -6px;font-size:15px;color:var(--mute);font-weight:600}
@@ -103,7 +110,7 @@ button.ghost{background:transparent;border:1px solid #ffffff30;font-size:15px;mi
   </details>
   <div id="err"></div>
   <div id="log"></div>
-  <div id="ver">v9 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
+  <div id="ver">v10 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
 </div>
 
 <div id="rest" hidden>
@@ -205,15 +212,17 @@ const savePlan=()=>put(PKEY,plan);
 
 function renderPlan(){
   const el=$('planCard');
-  const todayDone=days.some(x=>x.date===today());
-  const yDone=days.some(x=>x.date===yesterday());
+  const todayDone=days.some(x=>x.date===today()&&!x.test);
+  const yDone=days.some(x=>x.date===yesterday()&&!x.test);
   const hint=todayDone?'<p>오늘 운동 완료! 내일은 쉬고 모레 이어가요.</p>':yDone?'<p>어제 운동했어요. 하루 쉬면 근육이 더 잘 회복돼요.</p>':'';
   if(!plan||plan.testDue){
     const first=!plan;
     el.innerHTML=`<h2>${first?'먼저 최대 횟수를 재볼게요':'테스트 날이에요'}</h2>
       <p>${first?'쉬지 않고 바른 자세로 할 수 있는 만큼 해주세요. 이 결과로 레벨과 매일 세트 목표가 정해져요.':(plan.week-1)+'주차까지 수고했어요. 다시 최대 횟수를 재서 다음 단계를 정해요. 지난 기록 '+plan.M+'개.'+(NEED[plan.week]?' '+plan.week+'주차로 가려면 '+NEED[plan.week]+'개 이상이 필요해요.':'')}</p>
       <p>더 못 하겠으면 멈추세요. 10초 동안 동작이 없으면 자동으로 끝나요.</p>
-      ${hint}<button class="main" id="go">${first?'최대 횟수 테스트':'테스트 시작'}</button>`;
+      ${hint}<button class="main" id="go">${first?'카메라로 최대 횟수 테스트':'카메라로 테스트 시작'}</button>
+      <label for="manualMax">이미 재봤다면 직접 입력</label>
+      <div class="seg"><input id="manualMax" type="number" inputmode="numeric" min="1" max="300" placeholder="최대 횟수" style="flex:1"><button id="manualBtn" style="flex:0 0 96px">입력</button></div>`;
   }else{
     const sets=daySets(plan.M,plan.week,plan.day),i=plan.setIdx||0;
     const prog=Math.min(100,Math.round(plan.M));
@@ -225,6 +234,12 @@ function renderPlan(){
       ${hint}<button class="main" id="go">${i>0?`이어서 ${i+1}세트부터`:'오늘 운동 시작'}</button>`;
   }
   $('go').onclick=()=>begin(!plan||plan.testDue?'test':'plan');
+  if($('manualBtn'))$('manualBtn').onclick=()=>{
+    const M=parseInt($('manualMax').value);
+    if(!(M>0&&M<=300)){$('manualMax').focus();return}
+    const a=load();a.push({date:today(),time:Date.now(),reps:M,kind:'test',manual:true});save(a);
+    applyTest(M);renderPlan();
+  };
   showLog();
   if(typeof renderHist==='function')try{renderHist()}catch{}
 }
@@ -344,6 +359,12 @@ function goHome(){
 function record(){
   if(count>0){const a=load();a.push({date:today(),time:Date.now(),reps:count,kind:mode});save(a)}
 }
+function applyTest(M){
+  if(!plan)plan={M,week:placeAfterTest(1,M),day:1,setIdx:0,testDue:false,tests:[]};
+  else{plan.M=Math.max(M,1);plan.testDue=false;plan.setIdx=0;plan.day=1;plan.week=placeAfterTest(plan.week,M)}
+  plan.tests=(plan.tests||[]).concat({date:today(),max:M});savePlan();
+  days.push({date:today(),test:true,max:M});put(DKEY,days);
+}
 function finishSet(){
   if(resting)return;
   if(mode==='free'){
@@ -354,9 +375,7 @@ function finishSet(){
     if(count===0){setStatus('아직 0개예요');return}
     record();
     const prev=plan?plan.M:0,M=count;
-    if(!plan)plan={M,week:placeAfterTest(1,M),day:1,setIdx:0,testDue:false,tests:[]};
-    else{plan.M=Math.max(M,1);plan.testDue=false;plan.setIdx=0;plan.day=1;plan.week=placeAfterTest(plan.week,M)}
-    plan.tests=(plan.tests||[]).concat({date:today(),max:M});savePlan();
+    applyTest(M);
     if(M>=100)say('One hundred! You did it! Incredible!','cheer');
     else if(prev&&M>prev)say(`New record! ${M}. Up ${M-prev} from last time. Awesome!`,'cheer');
     else say(`${M} push-ups. Great effort! Your plan is ready.`,'cheer');
@@ -368,7 +387,7 @@ function finishSet(){
   plan.setIdx++;
   if(plan.setIdx>=sets.length){
     const total=load().filter(x=>x.date===today()&&x.kind==='plan').reduce((a,x)=>a+x.reps,0);
-    days.push({date:today(),week:plan.week,day:plan.day,total});put(DKEY,days);
+    days.push({date:today(),week:plan.week,day:plan.day,total,sets:sets.length,planned:sets.reduce((a,b)=>a+b,0)});put(DKEY,days);
     plan.setIdx=0;
     if(plan.day<3)plan.day++;else{plan.day=1;if(TEST_AFTER.includes(plan.week))plan.testDue=true;plan.week++;if(plan.week>6&&!plan.testDue)plan.week=6}
     savePlan();
@@ -468,6 +487,34 @@ function loop(){
   ctx.fillStyle='#fff';for(const i of [s,e,w]){ctx.beginPath();ctx.arc(...P(i),ctx.lineWidth,0,7);ctx.fill()}
 }
 
+// ---- 앞으로의 일정 (이틀에 한 번) ----
+function addDays(k,n){const [y,m,d]=k.split('-').map(Number);return ds(new Date(y,m-1,d+n))}
+function projectPlan(){
+  const out={};if(!plan)return out;
+  // 오늘 운동 완료 → 모레, 오늘 테스트만 → 내일, 어제 운동 → 내일, 그 외 → 오늘
+  const lastE=days[days.length-1]||{},inProg=plan.setIdx>0;
+  let date=today();
+  if(!inProg&&lastE.date===today())date=addDays(today(),lastE.test?1:2);
+  else if(!inProg&&lastE.date===yesterday()&&!lastE.test)date=addDays(today(),1);
+  let w=plan.week,d=plan.day,M=plan.M,test=plan.testDue,guard=0,est=false;
+  while(guard++<40){
+    if(test){
+      const tgt=w,need=NEED[tgt];
+      out[date]={test:true,est,label:w>6?'최종 테스트':'테스트',need:w>6?100:need};
+      if(w>6)break;
+      if(need&&M<need)M=need;   // 통과한다고 가정한 예상치
+      est=true;test=false;
+    }else{
+      const sets=daySets(M,w,d);
+      out[date]={week:w,day:d,sets:sets.length,planned:sets.reduce((a,b)=>a+b,0),est};
+      if(d<3)d++;else{d=1;if(TEST_AFTER.includes(w))test=true;w++}
+      if(w>6&&!test)break;
+    }
+    date=addDays(date,2);
+  }
+  return out;
+}
+
 // ---- 달력 · 그래프 ----
 let calM=new Date();calM.setDate(1);
 function dayTotals(){
@@ -487,16 +534,27 @@ function renderHist(){
   let h=['일','월','화','수','목','금','토'].map(d=>`<b>${d}</b>`).join('');
   for(let i=0;i<first;i++)h+='<div style="background:none"></div>';
   let mt=0,md=0;
+  const proj=projectPlan();
+  const doneBy={};for(const x of days)(doneBy[x.date]=doneBy[x.date]||[]).push(x);
   for(let d=1;d<=n;d++){
-    const k=ds(new Date(y,mo,d)),t=tot[k]||0;
+    const k=ds(new Date(y,mo,d)),t=tot[k]||0,dn=doneBy[k],pj=proj[k];
     if(t){mt+=t;md++}
-    const cls=[t?'on':'',tests[k]?'t':'',k===today()?'td':''].join(' ');
-    const kv=t?(0.35+0.65*t/maxT).toFixed(2):0;
-    h+=`<div class="${cls}" style="--k:${kv}">${d}${t?`<small>${t}</small>`:''}</div>`;
+    let cls=[k===today()?'td':''],body='';
+    if(dn){
+      cls.push('done');
+      body=dn.map(x=>x.test?`<s>테스트</s><small>${x.max}개</small>`:`<s>${x.sets?x.sets+'세트':x.week+'-'+x.day}</s><s>${x.planned||x.total}개</s>`).join('');
+      if(tests[k])cls.push('t');
+    }else if(pj){
+      cls.push(pj.test?'pt':'plan');if(pj.est)cls.push('est');
+      body=pj.test?`<small>테스트</small><small>${pj.need?pj.need+'+':''}</small>`:`<small>${pj.sets}세트</small><small>${pj.planned}개</small>`;
+      if(k===today()&&plan&&plan.setIdx>0)body=`<small>${plan.setIdx}/${pj.sets}</small><small>진행중</small>`;
+    }else if(t){cls.push('on');body=`<small>${t}개</small>`}
+    h+=`<div class="${cls.join(' ')}"><span>${d}</span>${body}</div>`;
   }
   $('cal').innerHTML=h;
   const bestTest=Math.max(0,...Object.values(tests));
-  $('mSum').textContent=md?`이번 달 ${md}일 운동 · 총 ${mt}개${bestTest?` · 테스트 최고 ${bestTest}개`:''} · 주황 테두리는 테스트한 날`:'이번 달 기록이 아직 없어요. 운동하면 날짜에 개수가 표시돼요.';
+  $('mSum').textContent=md?`이번 달 ${md}일 운동 · 총 ${mt}개${bestTest?` · 테스트 최고 ${bestTest}개`:''} `:'이번 달 기록이 아직 없어요.';
+  $('mSum').textContent+=' 점선 칸은 할 일, 줄 그어진 초록 칸은 완료, 흐린 칸은 테스트 결과에 따라 바뀔 수 있는 예상 일정이에요.';
   drawCharts();
 }
 function drawCharts(){
