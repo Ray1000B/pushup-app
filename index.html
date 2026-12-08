@@ -56,12 +56,14 @@ input{min-height:56px;border-radius:14px;border:1px solid #ffffff30;background:#
   <div class="seg" id="camSeg">
     <button data-c="front" class="on">전면</button><button data-c="back">후면</button><button data-c="ultra">후면 초광각</button>
   </div>
+  <label>소리</label>
+  <div class="seg" id="modeSeg"><button data-m="voice" class="on">음성 모드</button><button data-m="mute">무음 모드</button></div>
   <label for="voiceSel">목소리</label>
   <div class="seg"><select id="voiceSel" style="flex:1"></select><button id="vtest" style="flex:0 0 72px">듣기</button></div>
   <button class="main" id="start">카메라 켜고 시작</button>
   <div id="err"></div>
   <div id="log"></div>
-  <div id="ver">v4 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
+  <div id="ver">v5 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
 </div>
 
 <div id="stage" class="mirror"><video id="v" playsinline muted autoplay></video><canvas id="c"></canvas></div>
@@ -136,8 +138,8 @@ if('speechSynthesis' in window){loadVoices();speechSynthesis.onvoiceschanged=loa
 function say(t,kind='info'){
   if(!voiceOn||!('speechSynthesis' in window))return;
   const u=new SpeechSynthesisUtterance(t);u.lang='en-US';if(voice)u.voice=voice;
-  if(kind==='count'){u.rate=1.05;u.pitch=1.1;u.volume=1}
-  else if(kind==='cheer'){u.rate=0.85;u.pitch=1.2;u.volume=1}
+  if(kind==='count'){const p=Math.min(1,count/Math.max(goal,1));u.rate=1.0+p*0.1;u.pitch=1.0+p*0.35;u.volume=1}
+  else if(kind==='cheer'){u.rate=0.72;u.pitch=1.25;u.volume=1}
   else{u.rate=0.95;u.pitch=1.05}
   // 이전 카운트가 밀려 있으면 버리고 최신만 (응원은 끊지 않음)
   if(kind==='count'&&speechSynthesis.pending&&!window._cheering)speechSynthesis.cancel();
@@ -248,7 +250,11 @@ function loop(){
   ctx.fillStyle='#fff';for(const i of [s,e,w]){ctx.beginPath();ctx.arc(...P(i),ctx.lineWidth,0,7);ctx.fill()}
 }
 
-$('start').addEventListener('click',()=>{unlockAudio();say(' ');init()});
+try{voiceOn=localStorage.getItem('pushup.mode')!=='mute'}catch{}
+const syncMode=()=>{document.querySelectorAll('#modeSeg button').forEach(x=>x.classList.toggle('on',(x.dataset.m==='voice')===voiceOn));$('voice').textContent=voiceOn?'음성 켜짐':'무음';try{localStorage.setItem('pushup.mode',voiceOn?'voice':'mute')}catch{}};
+document.querySelectorAll('#modeSeg button').forEach(b=>b.addEventListener('click',()=>{voiceOn=b.dataset.m==='voice';syncMode()}));
+syncMode();
+$('start').addEventListener('click',()=>{if(voiceOn){unlockAudio();say(' ')}init()});
 $('voiceSel').addEventListener('change',e=>{voice=voices.find(v=>v.voiceURI===e.target.value)||null;try{localStorage.setItem('pushup.voice',e.target.value)}catch{}});
 $('vtest').addEventListener('click',()=>{unlockAudio();speechSynthesis.cancel();say('Seven!','count');setTimeout(()=>say('Halfway there! You got this!','cheer'),400)});
 $('camBtn').addEventListener('click',async()=>{
@@ -259,7 +265,7 @@ $('camBtn').addEventListener('click',async()=>{
   try{await openCam({deviceId:{exact:next.deviceId}});showCamName();setStatus(nice(next.label)+'로 바꿨어요')}catch{setStatus('이 카메라는 열 수 없어요')}
 });
 $('reset').addEventListener('click',()=>{count=0;phase='up';$('count').textContent=0;setStatus('내려가세요')});
-$('voice').addEventListener('click',()=>{voiceOn=!voiceOn;$('voice').textContent=voiceOn?'음성 켜짐':'음성 꺼짐'});
+$('voice').addEventListener('click',()=>{voiceOn=!voiceOn;if(voiceOn)unlockAudio();else{speechSynthesis.cancel();window._sil&&window._sil.pause()}syncMode()});
 $('done').addEventListener('click',()=>{
   if(count>0){const a=load();a.push({date:today(),time:Date.now(),reps:count});save(a);say(`Saved. ${count} push-ups. Well done!`)}
   setStatus(count>0?`${count}개 저장했어요`:'저장할 횟수가 없어요');
