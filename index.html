@@ -165,7 +165,7 @@ textarea{width:100%;border-radius:14px;border:1px solid #ffffff30;background:#ff
   </details>
   <div id="err"></div>
   <div id="log"></div>
-  <div id="ver">v24 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
+  <div id="ver">v25 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
 </div>
 
 <div id="ask" hidden>
@@ -442,22 +442,29 @@ function setStatus(t){$('status').textContent=t}
 let stream=null;
 async function openCam(){
   if(stream)stream.getTracks().forEach(t=>t.stop());
-  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280},height:{ideal:720}},audio:false});
-  v.srcObject=stream;await v.play();
+  stream=await withTimeout(navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280},height:{ideal:720}},audio:false}),15000,'카메라 권한 응답이 없어요');
+  v.srcObject=stream;
+  // iOS에서 play()가 끝나지 않는 경우가 있어 기다리지 않고 넘어감 (loop에서 다시 재생)
+  try{await withTimeout(v.play(),3000,'')}catch{}
   const tr=stream.getVideoTracks()[0];
   smooth=null;phase='up';
   tr.onmute=()=>setTimeout(()=>v.play().catch(()=>{}),300);
   tr.onended=()=>{setStatus('카메라가 꺼져서 다시 켜요');openCam().catch(()=>{})};
 }
+function withTimeout(p,ms,msg){return new Promise((res,rej)=>{const t=setTimeout(()=>rej(new Error(msg||'시간 초과')),ms);p.then(x=>{clearTimeout(t);res(x)},e=>{clearTimeout(t);rej(e)})})}
+// 인식 엔진과 모델은 이 사이트에 함께 올려둔 파일을 씀 (외부 CDN에 의존하지 않음)
+const MP='./mp/';
+let loadStep=()=>{};
 async function ensureReady(){
-  if(!stream||stream.getVideoTracks()[0].readyState!=='live')await openCam();
+  if(!stream||stream.getVideoTracks()[0].readyState!=='live'){loadStep('카메라 켜는 중…');await openCam()}
   if(!landmarker){
-    const vision=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
-    const files=await vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
-    landmarker=await vision.PoseLandmarker.createFromOptions(files,{
-      baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',delegate:'GPU'},
-      runningMode:'VIDEO',numPoses:1
-    });
+    loadStep('인식 엔진 받는 중…');
+    const vision=await withTimeout(import(MP+'vision_bundle.mjs'),30000,'인식 엔진을 받지 못했어요. 인터넷 연결을 확인해 주세요');
+    const files=await withTimeout(vision.FilesetResolver.forVisionTasks(MP+'wasm'),30000,'인식 엔진 파일을 받지 못했어요');
+    const opts=d=>({baseOptions:{modelAssetPath:MP+'pose_landmarker_lite.task',delegate:d},runningMode:'VIDEO',numPoses:1});
+    loadStep('자세 인식 준비 중…');
+    try{landmarker=await withTimeout(vision.PoseLandmarker.createFromOptions(files,opts('GPU')),20000,'GPU 준비 시간 초과')}
+    catch(e){loadStep('자세 인식 준비 중 (호환 모드)…');landmarker=await withTimeout(vision.PoseLandmarker.createFromOptions(files,opts('CPU')),40000,'자세 인식을 준비하지 못했어요')}
     requestAnimationFrame(loop);
   }
 }
@@ -478,7 +485,7 @@ function prepSet(){
 async function begin(m){
   mode=m;$('err').textContent='';
   if(voiceOn){unlockAudio();say(' ')}
-  const btn=m==='free'?$('freeBtn'):$('go');btn.disabled=true;const old=btn.textContent;btn.textContent='불러오는 중…';
+  const btn=m==='free'?$('freeBtn'):$('go');btn.disabled=true;const old=btn.textContent;btn.textContent='불러오는 중…';loadStep=t=>{btn.textContent=t};
   try{
     if(m==='plan'&&!(plan.setIdx>0&&plan.sess)){plan.sess=Date.now();savePlan()}
     if(m==='free'){goal=Math.max(1,Math.min(300,parseInt($('goal').value)||20));try{localStorage.setItem('pushup.goal',goal)}catch{}}
@@ -491,7 +498,7 @@ async function begin(m){
     setStatus('몸 옆쪽이 보이게 자세를 잡아주세요');
   }catch(e){
     $('err').textContent=(e&&e.name==='NotAllowedError')?'카메라 권한이 필요해요. 설정 > Safari > 카메라에서 허용해 주세요.':'시작하지 못했어요: '+(e&&e.message||e);
-  }finally{btn.disabled=false;btn.textContent=old}
+  }finally{loadStep=()=>{};btn.disabled=false;btn.textContent=old}
 }
 function goHome(){
   resting=false;clearInterval(restTimer);$('rest').hidden=true;
