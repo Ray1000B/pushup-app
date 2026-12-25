@@ -165,7 +165,7 @@ textarea{width:100%;border-radius:14px;border:1px solid #ffffff30;background:#ff
   </details>
   <div id="err"></div>
   <div id="log"></div>
-  <div id="ver">v25 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
+  <div id="ver">v26 · 화면이 예전과 같으면 앱을 완전히 닫았다 다시 여세요</div>
 </div>
 
 <div id="ask" hidden>
@@ -203,7 +203,7 @@ textarea{width:100%;border-radius:14px;border:1px solid #ffffff30;background:#ff
   </div>
   <div id="top">
     <div id="count">0</div>
-    <div id="info"><span id="goalTxt"></span><br><span>팔꿈치 각도</span><b id="ang">–</b><span id="best"></span></div>
+    <div id="info"><span id="goalTxt"></span><br><span id="methodTag"></span><br><span>팔꿈치 각도</span><b id="ang">–</b><span id="best"></span></div>
   </div>
   </div>
   <div id="status">준비 중…</div>
@@ -224,6 +224,7 @@ const $=id=>document.getElementById(id);
 const v=$('v'),c=$('c'),ctx=c.getContext('2d');
 const DOWN=95,UP=150;          // 팔꿈치 각도 기준 (도)
 let count=0,phase='up',voiceOn=true,landmarker=null,lastT=-1,smooth=null,lostFrames=0;
+let curMethod='',bodyTop=null;
 let goal=20,mode='free',resting=false,lastRepAt=0,autoTimer=null;
 
 // ---- 저장 ----
@@ -490,7 +491,7 @@ async function begin(m){
     if(m==='plan'&&!(plan.setIdx>0&&plan.sess)){plan.sess=Date.now();savePlan()}
     if(m==='free'){goal=Math.max(1,Math.min(300,parseInt($('goal').value)||20));try{localStorage.setItem('pushup.goal',goal)}catch{}}
     await ensureReady();
-    prepSet();announced=false;$('guide').classList.add('show');
+    prepSet();announced=false;curMethod='';$('guide').classList.add('show');
     $('intro').style.display='none';
     if(m==='test')S("Max test. Do as many as you can. Let's go!",'최대 횟수 테스트예요. 할 수 있는 만큼 해봐요!','info');
     else if(m==='plan')S(`Set ${plan.setIdx+1}. ${goal} push-ups. Let's go!`,`${plan.setIdx+1}세트, ${goal}개! 시작해요!`,'info');
@@ -583,7 +584,7 @@ let ready=false,readySince=0,announced=false;
 function setReady(ok,full){
   const g=$('guide');
   if(ok&&!ready){ready=true;readySince=Date.now();g.classList.add('ok');
-    if(!announced){announced=true;$('readyTag').hidden=false;$('readyTag').textContent=full?'자세 인식 OK':'자세 인식 OK (발끝까지 보이면 더 정확해요)';S('Position looks good. Start when ready!','자세 좋아요. 준비되면 시작하세요!','info');setTimeout(()=>$('readyTag').hidden=true,2000)}}
+    if(!announced){announced=true;$('readyTag').hidden=false;$('readyTag').textContent=full?'자세 인식 OK':'자세 인식 OK (가까운 거리 모드)';S('Position looks good. Start when ready!','자세 좋아요. 준비되면 시작하세요!','info');setTimeout(()=>$('readyTag').hidden=true,2000)}}
   if(!ok&&ready){ready=false;g.classList.remove('ok')}
   g.classList.toggle('show',!ok||Date.now()-readySince<1500);
 }
@@ -609,23 +610,45 @@ function loop(){
   const [s,e,w]=L>=R?[11,13,15]:[12,14,16];
   const hip=L>=R?23:24,ank=L>=R?27:28;
   drawShadow(lm,vis);
-  // 자세 확인: 어깨·팔꿈치·손목·엉덩이가 화면 안, 몸이 옆으로 누운 상태
-  const inF=i=>vis(i)>0.5&&lm[i].x>0.02&&lm[i].x<0.98&&lm[i].y>0.02&&lm[i].y<0.98;
+  // 거리에 따라 자동 선택:
+  //  arm  = 어깨·팔꿈치·손목이 보이면 팔꿈치 각도로 셈 (멀리, 옆에서)
+  //  body = 팔이 안 보일 만큼 가까우면 어깨·머리의 오르내림으로 셈
+  const inF=(i,th=0.45)=>vis(i)>th&&lm[i].x>-0.02&&lm[i].x<1.02&&lm[i].y>-0.02&&lm[i].y<1.02;
   const ar=c.width/c.height;
-  const dx=Math.abs(lm[s].x-lm[hip].x)*ar,dy=Math.abs(lm[s].y-lm[hip].y);
+  const armOK=[s,e,w].every(i=>inF(i));
+  const shOK=(inF(11,0.4)&&inF(12,0.4))||(inF(s,0.4)&&inF(0,0.4));
+  const method=armOK?'arm':shOK?'body':'';
+  if(method!==curMethod){curMethod=method;phase='up';smooth=null;bodyTop=null;
+    $('methodTag').textContent=method==='arm'?'팔꿈치 인식':method==='body'?'가까운 거리 · 어깨 인식':'';}
   let why='';
-  if(![s,e,w].every(inF))why='어깨·팔꿈치·손목이 다 보이게 해주세요';
-  else if(!inF(hip))why='엉덩이까지 보이게 폰을 조금 멀리 두세요';
-  else if(dx<dy)why='몸 옆쪽이 보이게 엎드려 주세요';
-  setReady(!why,vis(ank)>0.5&&lm[ank].x>0.02&&lm[ank].x<0.98);
-  if(why&&count===0){setStatus(why);if(![s,e,w].every(inF))return}
-  const raw=angle(lm[s],lm[e],lm[w]);
-  smooth=smooth==null?raw:smooth*0.6+raw*0.4;
-  const a=Math.round(smooth);
-  $('ang').textContent=a+'°';
-  $('depth').style.width=Math.max(0,Math.min(100,(UP-a)/(UP-DOWN)*100))+'%';
-  if(phase==='up'&&a<DOWN){phase='down';setStatus('좋아요, 이제 밀어 올리세요')}
-  else if(phase==='down'&&a>UP){
+  if(!method)why='어깨가 화면에 보이게 해주세요';
+  setReady(!!method,armOK&&inF(hip));
+  if(!method){if(count===0)setStatus(why);return}
+  let goDown=false,goUp=false;
+  if(method==='arm'){
+    const raw=angle(lm[s],lm[e],lm[w]);
+    smooth=smooth==null?raw:smooth*0.6+raw*0.4;
+    const a=Math.round(smooth);
+    $('ang').textContent=a+'°';
+    $('depth').style.width=Math.max(0,Math.min(100,(UP-a)/(UP-DOWN)*100))+'%';
+    goDown=phase==='up'&&a<DOWN;goUp=phase==='down'&&a>UP;
+  }else{
+    const pts=[11,12,0].filter(i=>inF(i,0.4));
+    const y=pts.reduce((t,i)=>t+lm[i].y,0)/pts.length;
+    const sw=inF(11,0.4)&&inF(12,0.4)?Math.hypot((lm[11].x-lm[12].x)*ar,lm[11].y-lm[12].y):0;
+    const sn=Math.hypot((lm[s].x-lm[0].x)*ar,lm[s].y-lm[0].y);
+    const sc=Math.max(0.06,sw,sn);
+    const sig=y+0.5*sw;
+    smooth=smooth==null?sig:smooth*0.6+sig*0.4;
+    if(bodyTop==null)bodyTop=smooth;
+    if(phase==='up'){if(smooth<bodyTop)bodyTop=smooth;else bodyTop+=(smooth-bodyTop)*0.01}
+    const dep=(smooth-bodyTop)/sc;
+    $('ang').textContent='–';
+    $('depth').style.width=Math.max(0,Math.min(100,dep/0.45*100))+'%';
+    goDown=phase==='up'&&dep>0.45;goUp=phase==='down'&&dep<0.18;
+  }
+  if(goDown){phase='down';setStatus('좋아요, 이제 밀어 올리세요')}
+  else if(goUp){
     phase='up';count++;lastRepAt=Date.now();$('count').textContent=count;
     $('count').classList.add('pop');setTimeout(()=>$('count').classList.remove('pop'),200);
     say(NUM(count),'count');const ch=cheer(count);// [en,ko]
@@ -633,7 +656,8 @@ function loop(){
     setStatus(open?'더 못 하면 10초 쉬면 자동으로 끝나요':'내려가세요');
     // 일반 세트는 목표 달성 시 자동 완료 → 휴식
     if(mode==='plan'&&!open&&count>=goal)setTimeout(()=>{if(!resting&&count>=goal)finishSet()},2200);
-  } else if(phase==='up'&&count===0&&!why)setStatus('내려가세요');
+  } else if(phase==='up'&&count===0)setStatus('내려가세요');
+  if(method!=='arm')return;
   const P=i=>[lm[i].x*c.width,lm[i].y*c.height];
   ctx.lineWidth=Math.max(6,c.width/120);ctx.lineCap='round';
   ctx.strokeStyle=phase==='down'?'#2fd27a':'#ff5a1f';
